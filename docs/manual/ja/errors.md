@@ -58,6 +58,7 @@ How to fix:
 | `the connection with the MCP client cannot be started` | 1 | [MCP のクライアントとのやりとりを始められない](#mcp-のクライアントとのやりとりを始められない) |
 | `the settings and index directory cannot be determined` | 1 | [設定とインデックスのディレクトリを決められない](#設定とインデックスのディレクトリを決められない) |
 | `this version of mdya does not know the collection type "…" of the collection "…"` | 1 | [この mdya が知らない collection タイプの collection がある](#この-mdya-が知らない-collection-タイプの-collection-がある) |
+| `mdya 0.4.x or earlier left its settings or index here, and this mdya does not use them: …` | 1 | [0.4.x までのバージョンの mdya の設定やインデックスがある](#04x-までのバージョンの-mdya-の設定やインデックスがある) |
 | `an unexpected failure occurred, which is a bug in mdya` | 101 | [想定外の失敗](#想定外の失敗) |
 | `the arguments are not valid: …` | 2 | [引数の使い方のエラー](#引数の使い方のエラー) |
 | `the tool input … is not valid: …` | (MCP だけ) | [MCP のサーバーの「エラー」](mcp.md#エラー) の `invalid_input` |
@@ -325,6 +326,31 @@ How to fix:
 
 - 起きるとき: 新しいバージョンの mdya で作った collection タイプの collection を、この mdya で扱うとき。collection の場所を変える、update、`mdya put`、`mdya remove` で起きます。`mdya update --all` では、そうした collection が 1 つでもあれば起き、ほかの collection も update しません。終了コード 1。
 - 直し方: その collection タイプを扱えるバージョンの mdya を使うか、`mdya collection remove` で、その collection を削除します。
+
+## 0.4.x までのバージョンの mdya の設定やインデックスがある
+
+- 起きるとき: 設定とインデックスのディレクトリの直下に、0.4.x までのバージョンの mdya の設定のファイル `config.yml` か、インデックスのディレクトリ `index` があるとき。0.4.x までのバージョンの mdya も、既定では `~/.mdya` を使っていました。`--version` と `--help` (と、引数のない `mdya`) のほかは、どのコマンドでも、操作を始める前に確かめます。ただし、引数の使い方のエラーなど、先に見つかったエラーがあれば、そちらで終わります。MCP のサーバーでは、サーバーを始めるときに確かめます。`lance-models` だけがあるときは、当たりません。
+- 動作: この mdya は、0.4.x までのバージョンの mdya の設定やインデックスを、使わず、変えません。
+  - そのディレクトリで、この mdya で設定を変えたことも (既定の値に戻すことを含みます)、collection を作ったこともないとき: 操作を始めずに、終了コード 1 で終わります。MCP のサーバーは始まりません。
+  - そのディレクトリで、この mdya で設定を変えたか、collection を作ったことがあるとき: 止めずに続け、警告を出します。終了コードは、この警告では変わりません。そのあとで設定を既定の値に戻しても、collection を削除しても、続けます。
+
+```
+Error: mdya 0.4.x or earlier left its settings or index here, and this mdya does not use them: "/Users/me/.mdya/config.yml", "/Users/me/.mdya/index"
+
+How to fix:
+    Delete what is shown above or move it elsewhere, then create the collections again and ingest their documents again.
+    Set again the settings you had changed in mdya 0.4.x or earlier.
+```
+
+```
+WARN mdya::gateway::entry: mdya 0.4.x or earlier left its settings or index here, and this mdya does not use them: "/Users/me/.mdya/config.yml". Delete what is shown or move it elsewhere.
+```
+
+- 直し方:
+  - エラーで終わったとき: 示されたものを、消すか別の場所に移してから、collection を作り直し、取り込み直します。0.4.x までのバージョンの mdya で変えていた設定は、変え直します。
+  - 警告が出たとき: 示されたものを、消すか別の場所に移します。
+
+警告はログなので、`--log-level error` では出ません。MCP の仕様は、stdio の MCP のサーバーが stderr に出したものを、MCP のクライアントが捨ててもよいとしています ([Transports の stdio](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#stdio))。そのため、エラーも警告も、見えないことがあります。MCP のサーバーが始まらないときは、設定とインデックスのディレクトリに `config.yml` か `index` がないかを確かめます。
 
 ## 想定外の失敗
 
