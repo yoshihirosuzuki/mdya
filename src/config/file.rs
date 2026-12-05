@@ -5,6 +5,11 @@ use std::path::{Path, PathBuf};
 
 const FILE_NAME: &str = "config.json";
 
+/// The settings file's path in `directory`.
+pub(super) fn location_in(directory: &Path) -> PathBuf {
+    directory.join(FILE_NAME)
+}
+
 pub(super) struct SettingsFile {
     directory: PathBuf,
 }
@@ -16,7 +21,7 @@ impl SettingsFile {
 
     /// The file's content, or `None` when there is no file yet.
     pub(super) async fn read(&self) -> io::Result<Option<Vec<u8>>> {
-        match tokio::fs::read(self.directory.join(FILE_NAME)).await {
+        match tokio::fs::read(location_in(&self.directory)).await {
             Ok(content) => Ok(Some(content)),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
@@ -58,7 +63,7 @@ fn replace_file(directory: &Path, content: &[u8]) -> io::Result<()> {
     temporary.write_all(content)?;
     temporary.as_file().sync_all()?;
     temporary
-        .persist(directory.join(FILE_NAME))
+        .persist(location_in(directory))
         .map_err(|error| error.error)?;
     Ok(())
 }

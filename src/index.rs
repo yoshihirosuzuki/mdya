@@ -359,6 +359,13 @@ pub fn process_environment(data_dir: &Path) -> Vec<(OsString, OsString)> {
     )]
 }
 
+/// Where this component keeps the index in the data directory: the directory
+/// it opens LanceDB in. Only works out the place; it neither reads nor creates
+/// anything. Callable without creating the component.
+pub fn storage_location(data_dir: &Path) -> PathBuf {
+    data_dir.join(LANCEDB_DIR)
+}
+
 /// Places the full-text search dictionary configuration file in the directory
 /// that [`process_environment`] points LanceDB to, unless the file is already
 /// there. Callable without creating the component.
@@ -3319,7 +3326,7 @@ impl Store {
     }
 
     async fn lancedb_dir_exists(&self) -> Result<bool, IndexError> {
-        let lancedb_dir = self.data_dir.join(LANCEDB_DIR);
+        let lancedb_dir = storage_location(&self.data_dir);
         let exists = run_blocking(move || lancedb_dir.try_exists()).await;
         let exists = exists.map_err(|error| read_error(error.into()))?;
         exists.map_err(|error| read_error(error.into()))
@@ -3387,7 +3394,7 @@ impl Store {
         // Taken out until the tables are finished, so that a failure or a
         // panic on the way leaves nothing held.
         let taken = std::mem::take(&mut *held);
-        let lancedb_dir = self.data_dir.join(LANCEDB_DIR);
+        let lancedb_dir = storage_location(&self.data_dir);
         let created = run_blocking(move || std::fs::create_dir_all(lancedb_dir)).await;
         let created = created.map_err(|error| write_error(error.into()))?;
         created.map_err(|error| write_error(error.into()))?;
@@ -3553,7 +3560,7 @@ impl Store {
         self.hooks.before(LanceCall::Connect).await?;
         // LanceDB takes a path that begins with "db" for a LanceDB server, so
         // it gets an absolute path even if the data directory is relative.
-        let lancedb_dir = std::path::absolute(self.data_dir.join(LANCEDB_DIR))?;
+        let lancedb_dir = std::path::absolute(storage_location(&self.data_dir))?;
         let uri = lancedb_dir
             .to_str()
             .ok_or("LanceDB takes only a Unicode path, and the data directory's path is not")?;

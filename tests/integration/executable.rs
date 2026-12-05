@@ -129,6 +129,37 @@ fn the_log_level_option_comes_before_rust_log() {
 
 #[test]
 #[ignore = "left out of the default tests to keep them few; run it with `just integration`"]
+fn what_mdya_0_4_left_next_to_the_settings_of_this_mdya_is_warned_about_on_stderr() {
+    let workspace = Workspace::new();
+    let set = output_of(
+        &workspace,
+        without_rust_log(&workspace).args(["config", "set", "mcp.show_version", "false"]),
+    );
+    assert!(set.status.success(), "{}", text(&set.stderr));
+    let left = workspace.data_dir().join("config.yml");
+    std::fs::write(&left, b"embedding: old\n").unwrap();
+
+    let output = output_of(
+        &workspace,
+        without_rust_log(&workspace).args(["collection", "list"]),
+    );
+
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    let stderr = text(&output.stderr);
+    let warning = format!(
+        "mdya 0.4.x or earlier left its settings or index here, and this mdya does not use them: \"{}\". Delete what is shown or move it elsewhere.",
+        left.display()
+    );
+    assert!(
+        stderr
+            .lines()
+            .any(|line| line.contains(" WARN ") && line.contains(&warning)),
+        "{stderr}"
+    );
+}
+
+#[test]
+#[ignore = "left out of the default tests to keep them few; run it with `just integration`"]
 fn rust_log_keeps_its_valid_directives_which_can_name_a_target() {
     let workspace = Workspace::new();
 

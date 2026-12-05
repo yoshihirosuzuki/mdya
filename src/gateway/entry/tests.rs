@@ -626,9 +626,41 @@ fn old_version_error_line(places: &[PathBuf]) -> String {
     )
 }
 
+/// The warning about what mdya 0.4.x or earlier left at `places`, next to
+/// what this mdya keeps.
+fn old_version_warning(places: &[PathBuf]) -> String {
+    let places: Vec<String> = places
+        .iter()
+        .map(|place| format!("\"{}\"", place.display()))
+        .collect();
+    format!(
+        "mdya 0.4.x or earlier left its settings or index here, and this mdya does not use them: {}. Delete what is shown or move it elsewhere.",
+        places.join(", ")
+    )
+}
+
+/// Places what this mdya keeps in `data_dir`, as `config` and `collection`
+/// leave it: the settings file, or the directory LanceDB is opened in.
+fn place_what_this_mdya_keeps(data_dir: &Path, name: &str) {
+    let place = data_dir.join(name);
+    match name {
+        "lancedb" => std::fs::create_dir(place).unwrap(),
+        _ => std::fs::write(place, b"{}").unwrap(),
+    }
+}
+
+/// The warnings among `logs` that are about what mdya 0.4.x or earlier left.
+fn old_version_warnings(logs: &[crate::test_support::log_receiver::LogRecord]) -> Vec<String> {
+    logs.iter()
+        .filter(|log| log.message.contains("mdya 0.4.x or earlier"))
+        .inspect(|log| assert_eq!(log.level, tracing::Level::WARN, "{log:?}"))
+        .map(|log| log.message.clone())
+        .collect()
+}
+
 #[test]
 fn each_name_that_mdya_0_4_left_ends_with_its_place_before_anything_is_assembled() {
-    for name in ["config.yml", "index", "lance-models"] {
+    for name in ["config.yml", "index"] {
         let data_dir = data_dir_with_files(&[name]);
         let data_dir_arg = data_dir.path().to_str().unwrap();
 
@@ -667,16 +699,119 @@ fn the_places_that_mdya_0_4_left_are_listed_in_order_and_left_as_they_are() {
 
     assert_eq!(outcome.code, ExitCode::from(1));
     assert!(
-        outcome.stderr.starts_with(&old_version_error_line(&[
-            config.clone(),
-            index.clone(),
-            models.clone()
-        ])),
+        outcome
+            .stderr
+            .starts_with(&old_version_error_line(&[config.clone(), index.clone()])),
         "{}",
         outcome.stderr
     );
     assert_eq!(std::fs::read(&config).unwrap(), b"embedding: old\n");
     assert!(index.is_dir() && models.is_dir());
+}
+
+#[test]
+fn lance_models_alone_is_not_taken_for_what_mdya_0_4_left() {
+    let empty = tempfile::tempdir().unwrap();
+    std::fs::create_dir(empty.path().join("lance-models")).unwrap();
+    let filled = tempfile::tempdir().unwrap();
+    let dictionary = filled.path().join("lance-models/lindera/ipadic");
+    std::fs::create_dir_all(&dictionary).unwrap();
+    std::fs::write(dictionary.join("config.yml"), b"segmenter: {}\n").unwrap();
+    for data_dir in [empty, filled] {
+        let data_dir_arg = data_dir.path().to_str().unwrap();
+
+        let (outcome, logs) = crate::test_support::log_receiver::capture(|| {
+            run(
+                &["--data-dir", data_dir_arg, "config", "list"],
+                Setup::new(),
+            )
+        });
+
+        assert_eq!(outcome.code, ExitCode::SUCCESS, "{}", outcome.stderr);
+        assert_eq!(old_version_warnings(&logs), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn what_mdya_0_4_left_next_to_what_this_mdya_keeps_is_warned_about_and_the_operation_goes_on() {
+    let old_names: [&[&str]; 3] = [&["config.yml"], &["index"], &["config.yml", "index"]];
+    for old in old_names {
+        for kept in ["config.json", "lancedb"] {
+            let data_dir = data_dir_with_files(old);
+            place_what_this_mdya_keeps(data_dir.path(), kept);
+            let data_dir_arg = data_dir.path().to_str().unwrap();
+
+            let (outcome, logs) = crate::test_support::log_receiver::capture(|| {
+                run(
+                    &["--data-dir", data_dir_arg, "collection", "list"],
+                    Setup::new(),
+                )
+            });
+
+            assert_eq!(
+                outcome.code,
+                ExitCode::SUCCESS,
+                "{old:?} {kept}: {}",
+                outcome.stderr
+            );
+            let places: Vec<PathBuf> = old.iter().map(|name| data_dir.path().join(name)).collect();
+            assert_eq!(
+                old_version_warnings(&logs),
+                [old_version_warning(&places)],
+                "{old:?} {kept}"
+            );
+            assert!(!nothing_assembled(&outcome), "{old:?} {kept}");
+        }
+    }
+}
+
+#[test]
+fn the_machine_readable_result_is_the_same_with_the_warning() {
+    let warned = data_dir_with_files(&["config.yml"]);
+    place_what_this_mdya_keeps(warned.path(), "config.json");
+    let plain = tempfile::tempdir().unwrap();
+    place_what_this_mdya_keeps(plain.path(), "config.json");
+
+    let outcomes = [warned, plain].map(|data_dir| {
+        run(
+            &[
+                "--data-dir",
+                data_dir.path().to_str().unwrap(),
+                "collection",
+                "list",
+                "--json",
+            ],
+            Setup::new(),
+        )
+    });
+
+    assert_eq!(outcomes[0].code, outcomes[1].code);
+    assert_eq!(outcomes[0].stdout, outcomes[1].stdout);
+}
+
+#[test]
+fn only_the_settings_file_and_the_lancedb_count_as_what_this_mdya_keeps() {
+    for other in ["gateway_write.lock", "index_language_models"] {
+        let data_dir = data_dir_with_files(&["config.yml"]);
+        std::fs::create_dir(data_dir.path().join(other)).unwrap();
+
+        let outcome = run(
+            &["--data-dir", data_dir.path().to_str().unwrap(), "status"],
+            Setup::new(),
+        );
+
+        assert_eq!(outcome.code, ExitCode::from(1), "{other}");
+        assert!(
+            outcome
+                .stderr
+                .starts_with(&old_version_error_line(&[data_dir
+                    .path()
+                    .join("config.yml")])),
+            "{}",
+            outcome.stderr
+        );
+        assert!(nothing_assembled(&outcome), "{other}");
+    }
 }
 
 #[cfg(unix)]
@@ -787,6 +922,31 @@ fn the_mcp_server_does_not_start_over_what_mdya_0_4_left() {
         outcome.stderr
     );
     assert!(nothing_assembled(&outcome));
+}
+
+#[test]
+fn the_mcp_server_starts_with_a_warning_over_what_mdya_0_4_left_next_to_what_this_mdya_keeps() {
+    let data_dir = data_dir_with_files(&["index"]);
+    place_what_this_mdya_keeps(data_dir.path(), "lancedb");
+    let mut setup = Setup::new();
+    setup.stdin = mcp_requests(&[]);
+
+    let (outcome, logs) = crate::test_support::log_receiver::capture(|| {
+        run(
+            &["--data-dir", data_dir.path().to_str().unwrap(), "mcp"],
+            setup,
+        )
+    });
+
+    assert_eq!(outcome.code, ExitCode::SUCCESS, "{}", outcome.stderr);
+    assert_eq!(
+        mcp_answer(&outcome.stdout, 0)["result"]["serverInfo"]["name"],
+        json!("mdya")
+    );
+    assert_eq!(
+        old_version_warnings(&logs),
+        [old_version_warning(&[data_dir.path().join("index")])]
+    );
 }
 
 // Assembling

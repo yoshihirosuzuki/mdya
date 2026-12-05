@@ -275,6 +275,26 @@ fn rejects_other_characters() {
 // ------------------------------------------- creating and answering
 
 #[tokio::test]
+async fn creating_a_collection_puts_the_lancedb_at_the_storage_location() {
+    let fixture = Fixture::new();
+
+    fixture.create(collection("notes")).await;
+
+    assert!(storage_location(&fixture.data_dir).is_dir());
+}
+
+#[test]
+fn the_storage_location_is_in_the_data_directory_and_touches_nothing() {
+    let parent = tempfile::tempdir().unwrap();
+    let missing = parent.path().join("missing");
+
+    let location = storage_location(&missing);
+
+    assert_eq!(location.parent(), Some(missing.as_path()));
+    assert!(!missing.exists());
+}
+
+#[tokio::test]
 async fn a_created_collection_is_answered_as_it_was_given() {
     let fixture = Fixture::new();
     let notes = collection("notes");
