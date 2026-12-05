@@ -52,7 +52,8 @@ pub(crate) enum EntryError {
     DataDirUndetermined(#[source] MakePathAbsoluteError),
     /// The settings and index directory holds the settings or the index that
     /// mdya 0.4.x or earlier left there, at these places, in the order of
-    /// [`OLD_VERSION_NAMES`].
+    /// [`OLD_VERSION_NAMES`], and nothing that this mdya keeps
+    /// ([`this_mdya_keeps_something`]).
     #[error("the settings and index directory holds what mdya 0.4.x or earlier left there")]
     OldVersionData(Vec<PathBuf>),
     /// The runtime for the asynchronous work could not be created, or a
@@ -66,9 +67,11 @@ pub(crate) enum EntryError {
 const DEFAULT_DATA_DIR: &str = "~/.mdya";
 
 /// What mdya 0.3.0 to 0.4.3 placed in the settings and index directory with
-/// `mdya init`: its settings, its index, and the settings of its full-text
-/// search dictionary. No component places anything of these names there.
-const OLD_VERSION_NAMES: [&str; 3] = ["config.yml", "index", "lance-models"];
+/// `mdya init`: its settings and its index. No component places anything of
+/// these names there. The `lance-models` directory that those versions also
+/// made, on every run, is not looked at: it is there even when they never
+/// kept any settings or index.
+const OLD_VERSION_NAMES: [&str; 2] = ["config.yml", "index"];
 
 /// The embedding model cache directory when `--model-cache-dir` is not given.
 const DEFAULT_MODEL_CACHE_DIR: &str = "~/.mdya-models";
@@ -281,7 +284,7 @@ fn start(start: Start<'_>) -> u8 {
         }
     };
     let old_version_places = old_version_places(&data_dir);
-    if !old_version_places.is_empty() {
+    if !old_version_places.is_empty() && !this_mdya_keeps_something(&data_dir) {
         return report(
             GatewayError::Entry(EntryError::OldVersionData(old_version_places)),
             output,
@@ -301,6 +304,12 @@ fn start(start: Start<'_>) -> u8 {
             directive = %ignored.directive,
             detail = %ignored.detail,
             "a directive in RUST_LOG is not valid, so it was ignored"
+        );
+    }
+    if !old_version_places.is_empty() {
+        tracing::warn!(
+            "mdya 0.4.x or earlier left its settings or index here, and this mdya does not use them: {}. Delete what is shown or move it elsewhere.",
+            super::error_report::quoted_places(&old_version_places)
         );
     }
     // An error here is a resource that the system did not give, such as the
@@ -344,8 +353,29 @@ fn old_version_places(data_dir: &Path) -> Vec<PathBuf> {
     OLD_VERSION_NAMES
         .iter()
         .map(|name| data_dir.join(name))
-        .filter(|place| place.symlink_metadata().is_ok())
+        .filter(|place| is_there(place))
         .collect()
+}
+
+/// Whether this mdya has kept settings or collections in `data_dir`: whether
+/// anything is at one of the places where `config`, `index`, and
+/// `collection` keep what they store. That is there once a setting has been
+/// changed or a collection created, and stays after a reset or a removal.
+fn this_mdya_keeps_something(data_dir: &Path) -> bool {
+    [
+        crate::config::storage_location(data_dir),
+        crate::index::storage_location(data_dir),
+        crate::collection::storage_location(data_dir),
+    ]
+    .iter()
+    .any(|place| is_there(place))
+}
+
+/// Whether anything is at `place`, whatever kind it is, a symbolic link not
+/// followed. A place that cannot be looked at, as in a directory that cannot
+/// be read, counts as nothing there.
+fn is_there(place: &Path) -> bool {
+    place.symlink_metadata().is_ok()
 }
 
 /// What [`assemble_and_run`] works with.

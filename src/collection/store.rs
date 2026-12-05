@@ -173,7 +173,7 @@ impl Store {
     }
 
     fn lancedb_dir(&self) -> PathBuf {
-        self.data_dir.join(LANCEDB_DIR)
+        super::storage_location(&self.data_dir)
     }
 
     async fn connection(&self) -> Result<&lancedb::Connection, BoxError> {

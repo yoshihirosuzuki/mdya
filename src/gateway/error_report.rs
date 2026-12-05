@@ -328,7 +328,7 @@ fn entry(error: &EntryError) -> Shown<'_> {
 }
 
 /// `places`, each in double quotes, separated by commas.
-fn quoted_places(places: &[PathBuf]) -> String {
+pub(super) fn quoted_places(places: &[PathBuf]) -> String {
     places
         .iter()
         .map(|place| format!("\"{}\"", place.display()))
@@ -822,7 +822,7 @@ const DATA_DIR_FIX: [&str; 2] = [
 ];
 
 const OLD_VERSION_DATA_FIX: [&str; 2] = [
-    "Delete what is shown above, create the collections again, and ingest their documents again.",
+    "Delete what is shown above or move it elsewhere, then create the collections again and ingest their documents again.",
     "Set again the settings you had changed in mdya 0.4.x or earlier.",
 ];
 

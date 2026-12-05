@@ -58,6 +58,7 @@ How to fix:
 | `the connection with the MCP client cannot be started` | 1 | [The connection with the MCP client cannot be started](#the-connection-with-the-mcp-client-cannot-be-started) |
 | `the settings and index directory cannot be determined` | 1 | [The settings and index directory cannot be determined](#the-settings-and-index-directory-cannot-be-determined) |
 | `this version of mdya does not know the collection type "…" of the collection "…"` | 1 | [A collection has a type this mdya does not know](#a-collection-has-a-type-this-mdya-does-not-know) |
+| `mdya 0.4.x or earlier left its settings or index here, and this mdya does not use them: …` | 1 | [mdya 0.4.x or earlier left its settings or index](#mdya-04x-or-earlier-left-its-settings-or-index) |
 | `an unexpected failure occurred, which is a bug in mdya` | 101 | [Unexpected failure](#unexpected-failure) |
 | `the arguments are not valid: …` | 2 | [Argument errors](#argument-errors) |
 | `the tool input … is not valid: …` | (MCP only) | `invalid_input` in [The MCP server: Errors](mcp.md#errors) |
@@ -325,6 +326,31 @@ How to fix:
 
 - When it happens: When this mdya handles a collection of a collection type made with a newer version of mdya. This happens when changing the location of the collection, and in update, `mdya put`, and `mdya remove`. With `mdya update --all`, it happens if there is even one such collection, and no other collection is updated either. Exit code 1.
 - How to fix: Use a version of mdya that can handle that collection type, or remove that collection with `mdya collection remove`.
+
+## mdya 0.4.x or earlier left its settings or index
+
+- When it happens: When the settings and index directory directly holds the settings file `config.yml` or the index directory `index` of mdya 0.4.x or earlier. By default, mdya 0.4.x and earlier also used `~/.mdya`. mdya checks this before starting every command except `--version` and `--help` (and `mdya` with no arguments), unless an earlier error, such as an argument error, ends mdya first. The MCP server checks it when it starts. A `lance-models` alone does not count.
+- Behavior: This mdya neither uses nor changes the settings or index of mdya 0.4.x or earlier.
+  - When this mdya has never changed a setting (including resetting one to its default) or created a collection in that directory: mdya ends with exit code 1 without starting the operation. The MCP server does not start.
+  - When this mdya has changed a setting or created a collection in that directory: mdya goes on and writes a warning. This warning does not change the exit code. mdya goes on even after the settings are reset to their defaults or the collections are removed.
+
+```
+Error: mdya 0.4.x or earlier left its settings or index here, and this mdya does not use them: "/Users/me/.mdya/config.yml", "/Users/me/.mdya/index"
+
+How to fix:
+    Delete what is shown above or move it elsewhere, then create the collections again and ingest their documents again.
+    Set again the settings you had changed in mdya 0.4.x or earlier.
+```
+
+```
+WARN mdya::gateway::entry: mdya 0.4.x or earlier left its settings or index here, and this mdya does not use them: "/Users/me/.mdya/config.yml". Delete what is shown or move it elsewhere.
+```
+
+- How to fix:
+  - When mdya ended with the error: Delete what is shown or move it elsewhere, then create the collections again and ingest again. Set the settings you had changed in mdya 0.4.x or earlier again.
+  - When the warning appears: Delete what is shown or move it elsewhere.
+
+The warning is a log, so it is not shown with `--log-level error`. The MCP specification lets an MCP client ignore what an MCP server over stdio writes to stderr ([Transports: stdio](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#stdio)), so the error and the warning may not be shown. When the MCP server does not start, check whether the settings and index directory holds `config.yml` or `index`.
 
 ## Unexpected failure
 

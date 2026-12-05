@@ -1260,13 +1260,13 @@ fn what_mdya_0_4_left_gives_its_places_and_what_to_do() {
     assert_shown(
         GatewayError::Entry(EntryError::OldVersionData(vec![
             PathBuf::from("/home/user/.mdya/config.yml"),
-            PathBuf::from("/home/user/.mdya/lance-models"),
+            PathBuf::from("/home/user/.mdya/index"),
         ])),
         1,
-        "Error: mdya 0.4.x or earlier left its settings or index here, and this mdya does not use them: \"/home/user/.mdya/config.yml\", \"/home/user/.mdya/lance-models\"\n\
+        "Error: mdya 0.4.x or earlier left its settings or index here, and this mdya does not use them: \"/home/user/.mdya/config.yml\", \"/home/user/.mdya/index\"\n\
          \n\
          How to fix:\n    \
-         Delete what is shown above, create the collections again, and ingest their documents again.\n    \
+         Delete what is shown above or move it elsewhere, then create the collections again and ingest their documents again.\n    \
          Set again the settings you had changed in mdya 0.4.x or earlier.",
         "internal",
         json!({}),

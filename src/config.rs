@@ -1,7 +1,7 @@
 //! The `config` component: reads and changes the settings in the data
 //! directory.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -24,6 +24,13 @@ pub fn create(data_dir: PathBuf) -> Arc<dyn Config> {
         file: SettingsFile::in_directory(data_dir),
         changing: Mutex::new(()),
     })
+}
+
+/// Where this component keeps the settings in the data directory: the
+/// settings file. Only works out the place; it neither reads nor creates
+/// anything. Callable without creating the component.
+pub fn storage_location(data_dir: &Path) -> PathBuf {
+    file::location_in(data_dir)
 }
 
 struct ConfigInFile {

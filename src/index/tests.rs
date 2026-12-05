@@ -453,6 +453,32 @@ async fn a_failed_connect_to_read_is_an_error_reading() {
 }
 
 #[tokio::test]
+async fn writing_the_tables_puts_the_lancedb_at_the_storage_location() {
+    prepare_full_text_search().await;
+    let data_dir = tempfile::tempdir().unwrap();
+    let store = Store::new(
+        data_dir.path().to_path_buf(),
+        Arc::new(TestHooks::default()),
+    );
+
+    let tables = store.tables_to_write(Some(&model(8))).await;
+
+    assert!(tables.unwrap().is_some());
+    assert!(storage_location(data_dir.path()).is_dir());
+}
+
+#[test]
+fn the_storage_location_is_in_the_data_directory_and_touches_nothing() {
+    let directory = tempfile::tempdir().unwrap();
+    let missing = directory.path().join("missing");
+
+    let location = storage_location(&missing);
+
+    assert_eq!(location.parent(), Some(missing.as_path()));
+    assert!(!missing.exists());
+}
+
+#[tokio::test]
 async fn a_relative_data_directory_beginning_with_db_opens_the_lancedb_in_it() {
     prepare_full_text_search().await;
     // LanceDB takes a path that begins with "db" for a LanceDB server. Tests

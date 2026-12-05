@@ -28,6 +28,8 @@ For documents in languages other than Japanese, you can choose embedding models 
 
 mdya has been rebuilt. The rebuilt mdya is not compatible with mdya v0.4.3 and earlier.
 
+The rebuilt mdya does not use the settings and index of mdya v0.4.3 and earlier, although both use `~/.mdya` by default. If the settings file `config.yml` or the index directory `index` of mdya v0.4.3 or earlier is left there, the rebuilt mdya ends with an error or writes a warning. Delete them or move them elsewhere. If mdya ended with the error, then also create the collections again and ingest again ([Errors and how to fix them: mdya 0.4.x or earlier left its settings or index](docs/manual/en/errors.md#mdya-04x-or-earlier-left-its-settings-or-index)). On the error, the MCP server does not start either, and the MCP client may not show the error. When the MCP server does not start, check whether `config.yml` or `index` is left in `~/.mdya`.
+
 ## Supported operating systems
 
 mdya runs on macOS, Linux, and Windows. The releases page has prebuilt binaries for the following:

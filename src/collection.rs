@@ -5,7 +5,7 @@ mod store;
 mod tests;
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -77,6 +77,13 @@ pub trait Collections: Send + Sync {
         name: &CollectionName,
         change: CollectionChange,
     ) -> Result<CollectionInfo, CollectionError>;
+}
+
+/// Where this component keeps the collections in the data directory: the
+/// directory it opens LanceDB in. Only works out the place; it neither reads
+/// nor creates anything. Callable without creating the component.
+pub fn storage_location(data_dir: &Path) -> PathBuf {
+    data_dir.join(store::LANCEDB_DIR)
 }
 
 /// The longest collection name, in characters.

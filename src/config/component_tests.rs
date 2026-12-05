@@ -40,6 +40,43 @@ fn creating_the_component_does_not_touch_the_directory() {
     assert!(!missing.exists());
 }
 
+#[test]
+fn the_storage_location_is_in_the_data_directory_and_touches_nothing() {
+    let directory = tempfile::tempdir().unwrap();
+    let missing = directory.path().join("missing");
+
+    let location = storage_location(&missing);
+
+    assert_eq!(location.parent(), Some(missing.as_path()));
+    assert!(!missing.exists());
+}
+
+#[tokio::test]
+async fn setting_a_value_puts_the_settings_file_at_the_storage_location() {
+    let directory = tempfile::tempdir().unwrap();
+    let missing = directory.path().join("missing");
+
+    component_over(&missing)
+        .set("resources.memory_limit_mb", "42")
+        .await
+        .unwrap();
+
+    assert!(storage_location(&missing).is_file());
+}
+
+#[tokio::test]
+async fn resetting_a_setting_with_no_settings_file_puts_the_file_at_the_storage_location() {
+    let directory = tempfile::tempdir().unwrap();
+    let missing = directory.path().join("missing");
+
+    component_over(&missing)
+        .reset("mcp.show_version")
+        .await
+        .unwrap();
+
+    assert!(storage_location(&missing).is_file());
+}
+
 #[tokio::test]
 async fn current_gives_the_defaults_when_the_directory_is_not_there() {
     let directory = tempfile::tempdir().unwrap();
