@@ -1,4 +1,4 @@
-# Lint and test gate for pull requests and pushes to `main`.
+# Checks for pull requests and pushes to `main`, ending in the `ci-gate` job.
 #
 # Mirrors the fmt / clippy / test part of `just check` so the workspace is
 # exercised the same way locally and in CI. `just check` also runs `cargo
@@ -11,10 +11,22 @@
 # cold cache exceeded `timeout-minutes` in early experiments and the per-PR
 # verification value is small versus the tag-push release build.
 #
+# Every check that runs on a pull request is a job of this workflow:
+# `cross-platform-smoke.yml` and `release-workflow-check.yml` run only when
+# called from here. `dependabot-auto-merge.yml` also runs on pull requests,
+# but it checks nothing, so `ci-gate` does not wait for it. `ci-gate` runs
+# last, whatever happened before it, and fails unless every other job passed
+# or was skipped because the change does not need it. It is the one job to
+# require as a status check: a skipped job reports success to a required
+# check, so requiring the other jobs directly would let a skipped job count
+# as passed.
+#
 # Trigger:
 #   - pull_request (default events: opened / synchronize / reopened)
 #   - push to `main`
-# Pure-`*.md` changes are skipped via `paths-ignore`.
+# There is no path filter, so that `ci-gate` reports on Markdown-only
+# changes too. The `changes` job decides which jobs a change needs:
+# Markdown-only changes skip the build jobs.
 #
 # Cross-platform link verification (5-platform native build matrix) lives in
 # `verify.yml` and is intentionally workflow_dispatch-only — the manual gate
@@ -28,17 +40,16 @@ name: ci
 
 on:
   pull_request:
-    paths-ignore:
-      - '**/*.md'
   push:
     branches: [main]
-    paths-ignore:
-      - '**/*.md'
 
 # Pull requests group by `refs/pull/N/merge` (unique per PR), so each PR
 # cancels only its own earlier in-progress run on a re-push. Pushes to `main`
 # share a single `refs/heads/main` group and cancel each other; the latest
-# push to `main` is the only one kept running.
+# push to `main` is the only one kept running. The workflows called below
+# have no `concurrency` of their own: they would share this group name, since
+# a called workflow sees its caller's name in `github.workflow`, and cancel
+# this run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -48,8 +59,69 @@ permissions:
   contents: read
 
 jobs:
+  # Compares the same commits as GitHub's own path filters: for a pull
+  # request, the head branch against where it left the base branch
+  # (three-dot); for a push, the commits before and after it (two-dot).
+  # When the list cannot be made, every job runs. The jobs below run unless
+  # an output here is exactly 'true', so a mistyped output name also makes
+  # them run rather than skip.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      skip-build: ${{ steps.classify.outputs.skip-build }}
+      skip-release-check: ${{ steps.classify.outputs.skip-release-check }}
+    steps:
+      # The whole history, so that both ends of the comparison are present.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # `skip-build`: every changed file is Markdown (`*.md`).
+      # `skip-release-check`: none of these changed: `release.yml`, the files
+      # cargo-dist reads to generate it (`dist-workspace.toml`, `Cargo.toml`),
+      # and `release-workflow-check.yml`.
+      - name: Classify the changed files
+        id: classify
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = pull_request ]; then
+            range="$PR_BASE_SHA...$PR_HEAD_SHA"
+          else
+            range="$PUSH_BEFORE_SHA..$GITHUB_SHA"
+          fi
+          skip_build=false
+          skip_release_check=false
+          if files=$(git diff --no-renames --name-only "$range" --) && [ -n "$files" ]; then
+            echo "Changed files ($range):"
+            printf '%s\n' "$files"
+            if ! grep -q -v -E '\.md$' <<< "$files"; then
+              skip_build=true
+            fi
+            if ! grep -q -x -F \
+                -e dist-workspace.toml \
+                -e Cargo.toml \
+                -e .github/workflows/release.yml \
+                -e .github/workflows/release-workflow-check.yml \
+                <<< "$files"; then
+              skip_release_check=true
+            fi
+          else
+            echo "::warning::Could not list the files changed in $range; running every job."
+          fi
+          echo "skip-build=$skip_build" | tee -a "$GITHUB_OUTPUT"
+          echo "skip-release-check=$skip_release_check" | tee -a "$GITHUB_OUTPUT"
+
   check:
     name: check (ubuntu-latest)
+    needs: changes
+    if: needs.changes.outputs.skip-build != 'true'
     runs-on: ubuntu-latest
     # Headroom for the cold-cache compile of the workspace; also acts as a
     # hang guard if a step gets stuck. 30 minutes turned out to be too tight.
@@ -98,3 +170,52 @@ jobs:
         run: cargo test --workspace
         env:
           RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+
+  cross-platform-smoke:
+    name: cross-platform-smoke
+    needs: changes
+    if: needs.changes.outputs.skip-build != 'true'
+    uses: ./.github/workflows/cross-platform-smoke.yml
+
+  release-workflow-check:
+    name: release-workflow-check
+    needs: changes
+    if: needs.changes.outputs.skip-release-check != 'true'
+    uses: ./.github/workflows/release-workflow-check.yml
+
+  # `always()` rather than `!cancelled()`, so that this job also runs, and
+  # fails, when the run is cancelled.
+  ci-gate:
+    name: ci-gate
+    if: always()
+    needs: [changes, check, cross-platform-smoke, release-workflow-check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every other job to have passed or been skipped as planned
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          # The jobs the `changes` job allowed to skip for this change.
+          MAY_SKIP: >-
+            ${{ needs.changes.outputs.skip-build == 'true' && 'check cross-platform-smoke' || '' }}
+            ${{ needs.changes.outputs.skip-release-check == 'true' && 'release-workflow-check' || '' }}
+        run: |
+          status=0
+          for job in $(jq -r 'keys[]' <<< "$NEEDS"); do
+            result=$(jq -r --arg job "$job" '.[$job].result' <<< "$NEEDS")
+            case "$result" in
+              success)
+                echo "$job: success" ;;
+              skipped)
+                if [[ " $MAY_SKIP " == *" $job "* ]]; then
+                  echo "$job: skipped, not needed for this change"
+                else
+                  echo "::error::$job was skipped, but this change needs it."
+                  status=1
+                fi ;;
+              *)
+                echo "::error::$job finished as $result."
+                status=1 ;;
+            esac
+          done
+          exit "$status"
