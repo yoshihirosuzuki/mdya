@@ -11,16 +11,12 @@
 
 name: lockfile-check
 
+# Runs only when `ci.yml` calls it, on every pull request and push to `main`,
+# so that `ci.yml`'s `ci-gate` job covers it. No `concurrency` here:
+# `ci.yml`'s applies, and one here would share its group name and cancel the
+# calling run.
 on:
-  pull_request:
-  push:
-    branches: [main]
-
-# Same group/cancel policy as ci.yml: a re-push to a PR cancels its own earlier
-# run; pushes to main cancel each other.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
 
 # Least-privilege default; this workflow only reads the repository.
 permissions:

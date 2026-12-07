@@ -19,18 +19,12 @@
 
 name: cross-platform-smoke
 
+# Runs only when `ci.yml` calls it, on pull requests and pushes to `main`
+# that change more than Markdown, so that `ci.yml`'s `ci-gate` job covers it.
+# No `concurrency` here: `ci.yml`'s applies, and one here would share its
+# group name and cancel the calling run.
 on:
-  pull_request:
-    paths-ignore:
-      - '**/*.md'
-  push:
-    branches: [main]
-    paths-ignore:
-      - '**/*.md'
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
 
 permissions:
   contents: read
