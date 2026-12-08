@@ -3,7 +3,4 @@ fn main() -> std::process::ExitCode {
     unsafe { mdya::gateway::run() }
 }
 
-// Temporary: a compile error, to check that `ci-gate` fails.
-fn ci_gate_check() -> u32 {
-    "not a number"
-}
+// Temporary: a comment, so that the build jobs run while the run is cancelled.
