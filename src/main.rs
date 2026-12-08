@@ -72,3 +72,8 @@ fn install_panic_hook() {
         std::process::exit(101);
     }));
 }
+
+// Temporary: a compile error, to check that `ci-gate` fails.
+fn ci_gate_check() -> u32 {
+    "not a number"
+}
