@@ -25,6 +25,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Listed three more upstream `unmaintained` advisories in `.cargo/audit.toml`: RUSTSEC-2026-0542 (`humantime`), RUSTSEC-2026-0543 (`chrono`) and RUSTSEC-2026-0555 (`chrono-tz`). All three are informational rather than vulnerabilities, and none has a fixed version. mdya depends on none of them directly. As far as `cargo tree` shows, all three are in the released binary, reached through `lancedb` and `lance-index`, and `chrono` also through `rmcp`, `schemars` and `unpdf`. Each entry in `.cargo/audit.toml` says which dependencies bring the crate in and when to remove it; see `SECURITY.md` for the policy.
 
+- Bumped `serde_json` 1.0.154 → 1.0.157 in the lockfile; only its `version` and `checksum` moved. The `serde_json` requirement in `Cargo.toml` is now `"1.0.157"` (was `"1.0.154"`). A crate that depends on the `mdya` library uses this requirement but not mdya's lockfile, so when that crate is built, mdya's dependency on `serde_json` cannot resolve to a release older than 1.0.157. `serde_json` is a direct dependency of mdya. The new release is a fixed version for three advisories, and `cargo audit` no longer reports them:
+  - RUSTSEC-2026-0649 (fixed in 1.0.157): deserializing a `RawValue` from a `serde_json::Map` holding untrusted data could produce a `RawValue` whose content was not a single valid JSON value.
+  - RUSTSEC-2026-0650 (fixed in 1.0.157), a denial of service: parsing a `Value` from a maliciously crafted input involving `"$serde_json::private::RawValue"` caused excessive stack usage that bypassed the nesting depth limit of 128, so it could overflow the stack.
+  - RUSTSEC-2026-0659 (fixed in 1.0.156): deserializing JSON text directly into a map with a `bool` key type, such as `HashMap<bool, _>`, performed undefined behavior when an object key in the input began with a non-ASCII character, and could produce a non-UTF-8 error message.
+
+  Whether mdya's own code paths reach the affected code was not analysed.
+
+- Bumped `pin-project-lite` 0.2.17 → 0.2.19 in the lockfile; only its `version` and `checksum` moved, and no manifest change was needed. Like `libsais-rs` above, this is a yank rather than an advisory, recorded here because `cargo audit` is what stopped on it: crates.io has yanked 0.2.17 and shows no reason for the yank. Upstream, the [`pin-project-lite` changelog](https://github.com/taiki-e/pin-project-lite/blob/v0.2.19/CHANGELOG.md) says 0.2.17 was yanked due to a bug fixed in 0.2.19, which fixes parsing bugs where `pin-project-lite` incorrectly accepted syntax that `pin-project` rejects: the first allowed situations that violate the drop guarantee, and the others allowed checks to be bypassed. mdya does not depend on `pin-project-lite` directly; it arrives through `tokio`, `hyper`, `reqwest`, `rmcp` and other dependencies. Whether any of them uses the syntax that 0.2.19 rejects was not analysed.
+
+- Bumped `serde`, `serde_core` and `serde_derive` 1.0.229 → 1.0.230 in the lockfile; only their `version` and `checksum` moved. The `serde` requirement in `Cargo.toml` is now `"1.0.230"` (was `"1.0.229"`), matching the lockfile. This is also a yank rather than an advisory, recorded here because `cargo audit` is what stopped on it: crates.io has yanked all three 1.0.229 releases and shows no reason for the yank, and the 1.0.230 release notes give none either. `serde` is a direct dependency of mdya.
+
 ## [0.4.3] - 2026-10-31
 
 ### Changed
