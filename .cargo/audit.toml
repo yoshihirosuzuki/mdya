@@ -22,8 +22,8 @@ ignore = [
     # longer depend on it.
     "RUSTSEC-2026-0542",
 
-    # chrono (unmaintained, via lancedb, lance-index, rmcp, schemars and unpdf,
-    # and via arrow-array in the tests). Remove when none of them depends on it.
+    # chrono (unmaintained, via lancedb, lance-index and unpdf, and via
+    # arrow-array in the tests). Remove when none of them depends on it.
     "RUSTSEC-2026-0543",
 
     # chrono-tz (unmaintained, via lancedb and lance-index, and via arrow-array

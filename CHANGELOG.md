@@ -9,11 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Bumped `pulldown-cmark` 0.13.4 → 0.13.6; `Cargo.toml` now asks for `0.13.6` instead of pinning `=0.13.4`. 0.13.6 is a fixed version for two advisories, and `cargo audit` no longer reports them:
+  - RUSTSEC-2026-0414: exponential event growth with `ENABLE_WIKILINKS` (fixed in 0.13.5).
+  - RUSTSEC-2026-0433: quadratic parsing of nested image wikilinks with `ENABLE_WIKILINKS` (fixed in 0.13.6).
+
+  Both apply only when a parser enables `ENABLE_WIKILINKS`. mdya parses Markdown in one place, the chunker, with `ENABLE_YAML_STYLE_METADATA_BLOCKS` only, so it was not affected.
+
 - Bumped `zstd` 0.13.3 → 0.13.4 and `zstd-safe` 7.2.4 → 7.4.0 in the lockfile; no manifest change was needed. In the binary, `zstd` 0.13 reaches mdya through `arrow-ipc` 58, which `lancedb` uses. The new releases are the fixed versions for thirteen advisories, and `cargo audit` no longer reports them:
   - Vulnerabilities: RUSTSEC-2026-0391 (`zstd`), RUSTSEC-2026-0398 and RUSTSEC-2026-0403 (`zstd-safe`).
   - Unsoundness in `zstd-safe`: RUSTSEC-2026-0395 to 0397, 0399 to 0402, and 0404 to 0406.
 
   Whether mdya's own code paths reach the affected functions was not analysed.
+
+- Bumped `rustix` 1.1.4 → 1.1.6 in the lockfile; only its `version` and `checksum` moved, and no manifest change was needed. This clears RUSTSEC-2026-0486 / GHSA-jh2m-fhpj-3vr7, an unsoundness: given a zero-length buffer, the extended-attribute functions in `rustix::fs` (`getxattr`, `lgetxattr`, `fgetxattr`, `listxattr`, `llistxattr` and `flistxattr`) marked bytes they had never written as initialized. Whether mdya's own code paths reach these functions was not analysed.
 
 - Bumped `quinn-udp` 0.5.14 → 0.5.16 in the lockfile; no manifest change was needed. This clears RUSTSEC-2026-0538 / GHSA-6pp4-4cxf-xf88: on the targets that receive one datagram per `recvmsg` call, such as Apple platforms when the `fast-apple-datapath` feature of `quinn-udp` is off, a datagram larger than the receive buffer could leave the receive loop spinning. `quinn-udp` sits in the lockfile under `reqwest`'s optional HTTP/3 support, as `quinn-proto` does. As far as `cargo tree` shows, nothing in the workspace enables that support, and no build of the workspace includes `quinn-udp`.
 
@@ -23,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bumped `libsais-rs` 0.2.2 → 0.2.4 in the lockfile; only its `version` and `checksum` moved, and no manifest change was needed. Like `chacha20` in 0.4.2, this is a yank rather than an advisory, recorded here because `cargo audit` is what stopped on it: crates.io has yanked 0.2.2 and shows no reason for the yank. Upstream, a report that Miri, under its experimental Tree Borrows model, found undefined behavior in `libsais_main_8u` in 0.2.2 ([henriksson-lab/libsais-rs#6](https://github.com/henriksson-lab/libsais-rs/issues/6)) was closed as fixed in a new release on 2026-11-18, the day 0.2.4 was published. `libsais-rs` reaches mdya through `lance-index`, which mdya uses directly and through `lancedb`. Whether mdya's own code paths reach `libsais_main_8u` was not analysed.
 
-- Listed three more upstream `unmaintained` advisories in `.cargo/audit.toml`: RUSTSEC-2026-0542 (`humantime`), RUSTSEC-2026-0543 (`chrono`) and RUSTSEC-2026-0555 (`chrono-tz`). All three are informational rather than vulnerabilities, and none has a fixed version. mdya depends on none of them directly. As far as `cargo tree` shows, all three are in the released binary, reached through `lancedb` and `lance-index`, and `chrono` also through `rmcp`, `schemars` and `unpdf`. Each entry in `.cargo/audit.toml` says which dependencies bring the crate in and when to remove it; see `SECURITY.md` for the policy.
+- Listed three more upstream `unmaintained` advisories in `.cargo/audit.toml`: RUSTSEC-2026-0542 (`humantime`), RUSTSEC-2026-0543 (`chrono`) and RUSTSEC-2026-0555 (`chrono-tz`). All three are informational rather than vulnerabilities, and none has a fixed version. mdya depends on none of them directly. As far as `cargo tree` shows, all three are in the released binary, reached through `lancedb` and `lance-index`, and `chrono` also through `unpdf`. Each entry in `.cargo/audit.toml` says which dependencies bring the crate in and when to remove it; see `SECURITY.md` for the policy.
 
 - Bumped `serde_json` 1.0.154 → 1.0.157 in the lockfile; only its `version` and `checksum` moved. The `serde_json` requirement in `Cargo.toml` is now `"1.0.157"` (was `"1.0.154"`). A crate that depends on the `mdya` library uses this requirement but not mdya's lockfile, so when that crate is built, mdya's dependency on `serde_json` cannot resolve to a release older than 1.0.157. `serde_json` is a direct dependency of mdya. The new release is a fixed version for three advisories, and `cargo audit` no longer reports them:
   - RUSTSEC-2026-0649 (fixed in 1.0.157): deserializing a `RawValue` from a `serde_json::Map` holding untrusted data could produce a `RawValue` whose content was not a single valid JSON value.
