@@ -15,7 +15,7 @@
 # The link check enforces the structural requirement that the binary must
 # NOT dynamically link ORT / libtokenizers / libsqlite. Each runner also
 # shows the executable's size and runs the tests of how mdya starts with the
-# release settings.
+# release settings. The Windows runner then runs the whole test suite.
 # `onig_sys` (C oniguruma, via candle's tokenizers) is statically linked and
 # is a known exception, so it is not in the forbidden set.
 
@@ -125,3 +125,12 @@ jobs:
             exit 1
           }
           Write-Output "OK: no ORT / libtokenizers / libsqlite dynamic link"
+
+      # The whole test suite, with the command that `ci.yml` and `just test`
+      # use. Per pull request, `ci.yml` runs the tests on Linux only, and
+      # `cross-platform-smoke.yml` runs only `cargo check` on Windows. This
+      # step is the last one, so that a failing test does not hide the result
+      # of the link check.
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        run: cargo test --workspace
