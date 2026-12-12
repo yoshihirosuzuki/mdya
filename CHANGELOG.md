@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The release archives now contain `NOTICE` and `THIRD-PARTY-LICENSES.txt`. `THIRD-PARTY-LICENSES.txt` lists the Rust crates that mdya's binaries are built from and gives the license text each crate is used under, with the crate's crates.io page, and its authors and repository when the crate lists them. The release workflow generates it with cargo-about, from `about.toml` and `about.hbs`. `NOTICE` adds the notices that this file does not carry: the NOTICE files that crates ship, the copyright notices that the generated license texts leave as placeholders, the notices of code and data from other projects that crates include, and the copyright lines in crates' own source files that the generated license texts do not carry.
+
 ### Security
 
 - Bumped `pulldown-cmark` 0.13.4 → 0.13.6; `Cargo.toml` now asks for `0.13.6` instead of pinning `=0.13.4`. 0.13.6 is a fixed version for two advisories, and `cargo audit` no longer reports them:
