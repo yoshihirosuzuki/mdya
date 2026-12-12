@@ -69,9 +69,36 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
 
-      - name: Install protoc (macOS)
-        if: runner.os == 'macOS'
+      - name: Install protoc (macOS arm64)
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: brew install protobuf
+
+      # Homebrew has stopped building new bottles for Intel Macs, and the
+      # protobuf formula had no Intel macOS bottle when this step was added.
+      # In the runs checked on the macos-15-intel runner with image version
+      # 20261207.0896.2, `brew install protobuf` therefore listed protobuf and
+      # its dependencies (cmake, abseil) as formulae to build from source, and
+      # those builds ran for tens of minutes.
+      # Install the official protoc release zip instead, pinned by version and
+      # SHA-256. The version is 36.2 because that was the version of Homebrew's
+      # protobuf formula, which the arm64 step installs, when this step was
+      # added. Dependabot does not update these two values; bump them by hand.
+      # The whole zip is unpacked so that protoc finds the well-known `.proto`
+      # files in the `include/` directory next to `bin/`.
+      - name: Install protoc (macOS x86_64)
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        shell: bash
+        env:
+          PROTOC_VERSION: '36.2'
+          PROTOC_SHA256: 228cc7add4616cc14ca5e80dee83209d44449a7aee95a914ae748fa374efb078
+        run: |
+          zip="$RUNNER_TEMP/protoc.zip"
+          curl --proto '=https' --tlsv1.2 -LsSf -o "$zip" \
+            "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-osx-x86_64.zip"
+          echo "${PROTOC_SHA256}  ${zip}" | shasum -a 256 -c -
+          unzip -q "$zip" -d "$RUNNER_TEMP/protoc"
+          echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/protoc/bin/protoc" --version
 
       - name: Install protoc (Windows)
         if: runner.os == 'Windows'
