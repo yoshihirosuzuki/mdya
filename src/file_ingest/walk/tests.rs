@@ -663,8 +663,14 @@ fn a_read_failure_among_partial_errors_is_counted() {
     assert_eq!(items.delete_except_unreadable_dirs, None);
 }
 
+/// On Linux and macOS, `DirEntry::metadata` of `walkdir` reads the time from
+/// the file, which fails once the file is gone, so the file is a place that
+/// cannot be read, and no document is deleted. On Windows, it gives the time
+/// that the walker read with the directory, so the file is an item, and its
+/// key keeps its document from being deleted. Reading the content of the item
+/// then fails (`contents.rs`).
 #[test]
-fn a_file_that_goes_away_before_its_time_is_read_deletes_nothing() {
+fn a_file_that_goes_away_after_it_is_listed_keeps_its_document() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     touch(root, "a.md");
@@ -679,11 +685,19 @@ fn a_file_that_goes_away_before_its_time_is_read_deletes_nothing() {
     let ((), logs) = capture(|| state.take(Ok(entry)));
 
     let walked = state.finish();
-    assert!(walked.items.items.is_empty());
-    assert!(walked.files.is_empty());
-    assert_eq!(walked.items.delete_except_unreadable_dirs, None);
-    assert_eq!(walked.items.unreadable_places, 1);
-    assert_eq!(field(&logs[0], "place"), "a.md");
+    if cfg!(windows) {
+        assert_eq!(keys(&walked), ["a.md"]);
+        assert_eq!(walked.files, [root.join("a.md")]);
+        assert_eq!(walked.items.delete_except_unreadable_dirs, Some(vec![]));
+        assert_eq!(walked.items.unreadable_places, 0);
+        assert!(logs.is_empty());
+    } else {
+        assert!(walked.items.items.is_empty());
+        assert!(walked.files.is_empty());
+        assert_eq!(walked.items.delete_except_unreadable_dirs, None);
+        assert_eq!(walked.items.unreadable_places, 1);
+        assert_eq!(field(&logs[0], "place"), "a.md");
+    }
 }
 
 // Names that are not valid UTF-8. Linux can make such files; macOS refuses them
