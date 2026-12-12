@@ -21,26 +21,13 @@
 
 name: release-workflow-check
 
+# Runs only when `ci.yml` calls it, so that `ci.yml`'s `ci-gate` job covers
+# it. `ci.yml` calls it on pull requests and pushes to `main` that change
+# `dist-workspace.toml`, `Cargo.toml`, `release.yml`, or this file. No
+# `concurrency` here: `ci.yml`'s applies, and one here would share its group
+# name and cancel the calling run.
 on:
-  pull_request:
-    paths:
-      - 'dist-workspace.toml'
-      - 'Cargo.toml'
-      - '.github/workflows/release.yml'
-      - '.github/workflows/release-workflow-check.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'dist-workspace.toml'
-      - 'Cargo.toml'
-      - '.github/workflows/release.yml'
-      - '.github/workflows/release-workflow-check.yml'
-
-# Same group/cancel policy as ci.yml: a re-push to a PR cancels its own earlier
-# run; pushes to main cancel each other.
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
 
 # Least-privilege default; this workflow only reads the repository.
 permissions:

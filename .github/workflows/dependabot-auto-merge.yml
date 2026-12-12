@@ -1,0 +1,77 @@
+# Turns on auto-merge for Dependabot pull requests whose update is a patch or
+# minor version update.
+#
+# Auto-merge waits only for what the rules on the base branch require, so this
+# relies on `main` requiring the `ci-gate` job of `ci.yml`. GitHub then merges
+# the pull request with a merge commit. A pull request with a major version
+# update, or with no update type that `dependabot/fetch-metadata` can read, is
+# left for a maintainer. `update-type` is the largest semver change in the
+# pull request, so a grouped pull request with one major update among minor
+# ones counts as major.
+#
+# The update type and the decision are printed in the run log, on major
+# updates too.
+#
+# Workflows that Dependabot triggers get a read-only `GITHUB_TOKEN` unless the
+# workflow raises it with `permissions`; the job below raises it to what
+# `gh pr merge --auto` needs.
+#
+# Third-party actions are SHA-pinned.
+
+name: dependabot-auto-merge
+
+on:
+  pull_request:
+
+# Least-privilege default; the job below raises it.
+permissions:
+  contents: read
+
+jobs:
+  # - Dependabot opened the pull request, and Dependabot triggered this run.
+  #   A run that someone else triggers on a Dependabot pull request, such as
+  #   by pushing a commit to it, skips this job, so such a push does not turn
+  #   auto-merge back on after a maintainer turned it off.
+  # - Not in forks of this repository.
+  # - Only on pull requests into `main`, the branch whose rules auto-merge
+  #   waits for.
+  auto-merge:
+    name: enable auto-merge
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]'
+      && github.actor == 'dependabot[bot]'
+      && github.repository == 'yoshihirosuzuki/mdya'
+      && github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Read the update metadata
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      - name: Decide on auto-merge
+        id: decide
+        env:
+          DEPENDENCY_NAMES: ${{ steps.metadata.outputs.dependency-names }}
+          UPDATE_TYPE: ${{ steps.metadata.outputs.update-type }}
+        run: |
+          echo "Dependencies: $DEPENDENCY_NAMES"
+          echo "Update type: ${UPDATE_TYPE:-(none)}"
+          case "$UPDATE_TYPE" in
+            version-update:semver-patch | version-update:semver-minor)
+              echo "Auto-merge: on"
+              echo "enable=true" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "Auto-merge: off; only patch and minor updates are merged automatically"
+              echo "enable=false" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Turn on auto-merge with a merge commit
+        if: steps.decide.outputs.enable == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --merge "$PR_URL"
