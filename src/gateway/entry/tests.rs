@@ -36,14 +36,22 @@ use super::super::{Factories, Io, LogSettings, run_with};
 use super::{Environment, hf_token, progress_terminal, size_limit};
 
 /// The home directory that the tests give, an absolute path on the operating
-/// system that runs them. It lies under a file of the crate, so that nothing
-/// can be there: looking for what mdya 0.4.x or earlier left in the settings
-/// and index directory looks at the real file system.
+/// system that runs them, written with that system's separator: mdya rebuilds
+/// the paths it is given with that separator, and some tests compare them as
+/// text. It lies under a file of the crate, so that nothing can be there:
+/// looking for what mdya 0.4.x or earlier left in the settings and index
+/// directory looks at the real file system.
+#[cfg(windows)]
+const HOME: &str = concat!(env!("CARGO_MANIFEST_DIR"), r"\Cargo.toml\home");
+#[cfg(not(windows))]
 const HOME: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml/home");
 
 /// The working directory that the tests give, an absolute path on the
-/// operating system that runs them, under a file for the same reason as
-/// [`HOME`].
+/// operating system that runs them, written with that system's separator and
+/// under a file for the same reasons as [`HOME`].
+#[cfg(windows)]
+const WORK: &str = concat!(env!("CARGO_MANIFEST_DIR"), r"\Cargo.toml\work");
+#[cfg(not(windows))]
 const WORK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml/work");
 
 /// What a run is given, besides the arguments.

@@ -126,6 +126,13 @@ jobs:
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
             echo "$HOME/.cargo/bin" >> $GITHUB_PATH
           fi
+      - name: "Install cargo-about"
+        run: "cargo install cargo-about --version 0.9.3 --locked --features cli"
+      - name: "Generate third-party licenses"
+        run: |
+          mkdir -p target
+          cargo about generate --locked --fail -o target/THIRD-PARTY-LICENSES.txt about.hbs
+        shell: "bash"
       - name: Install dist
         run: ${{ matrix.install_dist.run }}
       # Get the dist-manifest

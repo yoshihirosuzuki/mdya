@@ -30,6 +30,14 @@ pr-run-mode = "skip"
 # that include_bytes! committed-only fixture inputs (Noto fonts, etc.) and
 # would fail a workspace-wide compile on a fresh clone.
 precise-builds = true
+# Files that go into the root of every archive, besides the binary and the
+# README, license and CHANGELOG files that dist adds on its own. The steps in
+# `github-build-setup` write target/THIRD-PARTY-LICENSES.txt before
+# `dist build`; `dist build` fails if it is missing.
+include = ["NOTICE", "target/THIRD-PARTY-LICENSES.txt"]
+# Steps that run in each build job of release.yml before `dist build`. The
+# path is relative to .github/workflows.
+github-build-setup = "../build-setup.yml"
 
 # Versions of the GitHub Actions that dist writes into `release.yml`. dist
 # writes each value as is (`<name>@<value>`), and
