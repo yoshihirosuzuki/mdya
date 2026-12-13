@@ -27,6 +27,8 @@ categories = ["command-line-utilities", "text-processing"]
 # `cargo package --list`.
 exclude = [
     "/.github",
+    "/about.hbs",
+    "/about.toml",
     "/clippy.toml",
     "/dist-workspace.toml",
     "/justfile",

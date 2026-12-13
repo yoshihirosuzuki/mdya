@@ -9,7 +9,7 @@ Used by the unit tests in `src/format/pdf.rs`.
 
 These two files are carried over unchanged from before the components were rewritten, so the text inside them still mentions the PDF library and the test file of that time. The tests look for the title line of each file.
 
-The generator is not in this branch, and its font is not committed. The files can be regenerated from the `xtask/generate-test-pdfs` crate on `main`.
+The generator is no longer in the repository, and its font is not committed. The files can be regenerated from the `xtask/generate-test-pdfs` crate at the `v0.4.3` tag.
 
 ## License and provenance
 

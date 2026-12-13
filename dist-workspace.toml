@@ -26,9 +26,8 @@ publish-jobs = ["./publish-crates-io"]
 # (workflow_dispatch).
 pr-run-mode = "skip"
 # Build the publishable packages individually with `cargo build -p mdya`
-# instead of `cargo build --workspace`. The workspace contains xtask helpers
-# that include_bytes! committed-only fixture inputs (Noto fonts, etc.) and
-# would fail a workspace-wide compile on a fresh clone.
+# instead of `cargo build --workspace`. The workspace has only the `mdya`
+# package, so the two build the same package.
 precise-builds = true
 # Files that go into the root of every archive, besides the binary and the
 # README, license and CHANGELOG files that dist adds on its own. The steps in
