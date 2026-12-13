@@ -50,8 +50,7 @@ jobs:
         id: auth
         uses: rust-lang/crates-io-auth-action@v1.0.6
 
-      # `--locked` publishes against the committed Cargo.lock. The xtask
-      # workspace members are `publish = false`, so only `mdya` is published.
+      # `--locked` publishes against the committed Cargo.lock.
       - name: cargo publish
         run: cargo publish -p mdya --locked
         env:

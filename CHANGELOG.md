@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The release archives now contain `NOTICE` and `THIRD-PARTY-LICENSES.txt`. `THIRD-PARTY-LICENSES.txt` lists the Rust crates that mdya's binaries are built from and gives the license text each crate is used under, with the crate's crates.io page, and its authors and repository when the crate lists them. The release workflow generates it with cargo-about, from `about.toml` and `about.hbs`. `NOTICE` adds the notices that this file does not carry: the NOTICE files that crates ship, the copyright notices that the generated license texts leave as placeholders, the notices of code and data from other projects that crates include, and the copyright lines in crates' own source files that the generated license texts do not carry.
 
+### Changed
+
+- **Breaking:** mdya has been rebuilt, and the rebuilt mdya is not compatible with mdya v0.4.3 and earlier. Some commands are gone, among them `mdya init` and `mdya update-all`, and the MCP tools take different inputs. The rebuilt mdya does not use the settings and index of mdya v0.4.3 and earlier. If the settings file `config.yml` or the index directory `index` of mdya v0.4.3 or earlier is left in the settings and index directory (`~/.mdya` by default), the rebuilt mdya ends with an error or writes a warning. "If you used an earlier version" in `README.md` says what to do, and the manual in `docs/manual/en/` describes the commands and the MCP tools.
+- **Breaking (library):** the `mdya` library is rebuilt as well. Of its modules in 0.4.3, only `config`, `embedding`, `format` and `ingest` keep their names.
+
 ### Security
 
 - Bumped `pulldown-cmark` 0.13.4 → 0.13.6; `Cargo.toml` now asks for `0.13.6` instead of pinning `=0.13.4`. 0.13.6 is a fixed version for two advisories, and `cargo audit` no longer reports them:
