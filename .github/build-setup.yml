@@ -1,0 +1,17 @@
+# Steps that cargo-dist puts before `dist build` in each build job of
+# `release.yml` (`github-build-setup` in `dist-workspace.toml`). They write
+# target/THIRD-PARTY-LICENSES.txt, which `include` in `dist-workspace.toml`
+# puts into every archive. After changing this file, run `dist generate`.
+#
+# To build the archives locally with `dist build`, run the commands of these
+# steps first.
+- name: Install cargo-about
+  run: cargo install cargo-about --version 0.9.3 --locked --features cli
+# cargo-about does not create the directory of its output file, and no step
+# before this one creates target/ on a fresh runner. bash is set so that the
+# same commands also run on the Windows runner.
+- name: Generate third-party licenses
+  shell: bash
+  run: |
+    mkdir -p target
+    cargo about generate --locked --fail -o target/THIRD-PARTY-LICENSES.txt about.hbs

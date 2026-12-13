@@ -17,8 +17,8 @@
 # which is a subset of RustSec — not every RustSec advisory has a GHSA entry.
 # This workflow closes the gap by querying RustSec directly.
 #
-# Third-party actions are SHA-pinned, except `dtolnay/rust-toolchain@stable`
-# which is a channel ref by design (tracks latest stable Rust).
+# `.github/workflows/actions.lock` pins every action to a commit. Run
+# `gh actions-lock` after changing any `uses:`.
 
 name: audit
 
@@ -41,6 +41,11 @@ env:
   # Open issues carrying this label are the deduplication key: while one is
   # open, a failing run does not file another.
   ALERT_LABEL: security-advisory
+  # Cargo settings for every step. Incremental compilation only adds artifacts
+  # that no later run reuses, and colors keep Cargo's output readable in the
+  # log.
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
 
 jobs:
   audit:
@@ -53,11 +58,15 @@ jobs:
       # with the default read-only permission set.
       issues: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      # `rust-toolchain.toml` names the toolchain; with no argument,
+      # `rustup toolchain install` installs it. The runner images come with
+      # rustup.
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: Swatinem/rust-cache@v2.9.3
 
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
@@ -65,10 +74,10 @@ jobs:
       # `--deny warnings` is intentional. Per-advisory suppressions live in
       # `.cargo/audit.toml` at the project root.
       #
-      # `--color never` overrides the `CARGO_TERM_COLOR: always` that
-      # `Swatinem/rust-cache` exports, so the captured output can be pasted
-      # into an issue body without ANSI escapes. `continue-on-error` lets the
-      # reporting step run; the last step restores the failure.
+      # `--color never` overrides the `CARGO_TERM_COLOR: always` set above for
+      # every step, so the captured output can be pasted into an issue body
+      # without ANSI escapes. `continue-on-error` lets the reporting step run;
+      # the last step restores the failure.
       - name: cargo audit
         id: scan
         continue-on-error: true

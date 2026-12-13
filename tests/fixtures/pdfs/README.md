@@ -1,29 +1,16 @@
 # PDF test fixtures
 
-Used by `tests/smoke_ingest.rs` to exercise the PDF ingest path
-end-to-end:
+Used by the unit tests in `src/format/pdf.rs`.
 
 | File | Purpose |
 |---|---|
-| `english.pdf` | ASCII baseline. Verifies pdf-extract → chunker → search basic path. |
-| `japanese.pdf` | CJK acceptance. Verifies `pdf-extract`'s `adobe-cmap-parser` handles ToUnicode / CIDFont mapping well enough for Japanese ingest. |
+| `english.pdf` | Text in English. |
+| `japanese.pdf` | Text in Japanese, to check that CJK characters come out of the font's ToUnicode map. |
 
-## Regeneration
+These two files are carried over unchanged from before the components were rewritten, so the text inside them still mentions the PDF library and the test file of that time. The tests look for the title line of each file.
 
-Both fixtures are committed; a fresh clone runs `cargo test` without
-touching this directory. To regenerate (e.g. after editing the source
-strings in `xtask/generate-test-pdfs/src/main.rs`):
+The generator is not in this branch, and its font is not committed. The files can be regenerated from the `xtask/generate-test-pdfs` crate on `main`.
 
-1. Place `NotoSansCJKjp-Regular.otf` in `xtask/generate-test-pdfs/fonts/`
-   (download command in that directory's `README.md`).
-2. Run `cargo run -p xtask-generate-test-pdfs` from the workspace root.
+## License and provenance
 
-## License & provenance
-
-Both PDFs are mdya-authored. The text content is original to this
-project (no third-party content embedded). The font subset embedded in
-each PDF is **Noto Sans CJK JP** under the
-[SIL Open Font License v1.1](https://openfontlicense.org/documents/OFL.txt), which permits
-distribution of subsetted derivatives in document files. The mdya
-repository's `MIT OR Apache-2.0` dual license applies to the PDF
-container and the original text content.
+Both PDFs are mdya-authored. The text content is original to this project. The font subset embedded in each PDF is **Noto Sans CJK JP** under the [SIL Open Font License v1.1](https://openfontlicense.org/documents/OFL.txt), which permits distribution of subsetted derivatives in document files. The repository's `MIT OR Apache-2.0` dual license applies to the PDF container and the original text content.

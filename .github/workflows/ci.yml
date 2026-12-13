@@ -12,14 +12,14 @@
 # verification value is small versus the tag-push release build.
 #
 # Every check that runs on a pull request is a job of this workflow:
-# `cross-platform-smoke.yml` and `release-workflow-check.yml` run only when
-# called from here. `dependabot-auto-merge.yml` also runs on pull requests,
-# but it checks nothing, so `ci-gate` does not wait for it. `ci-gate` runs
-# last, whatever happened before it, and fails unless every other job passed
-# or was skipped because the change does not need it. It is the one job to
-# require as a status check: a skipped job reports success to a required
-# check, so requiring the other jobs directly would let a skipped job count
-# as passed.
+# `cross-platform-smoke.yml`, `release-workflow-check.yml`, and
+# `lockfile-check.yml` run only when called from here.
+# `dependabot-auto-merge.yml` also runs on pull requests, but it checks
+# nothing, so `ci-gate` does not wait for it. `ci-gate` runs last, whatever
+# happened before it, and fails unless every other job passed or was skipped
+# because the change does not need it. It is the one job to require as a
+# status check: a skipped job reports success to a required check, so
+# requiring the other jobs directly would let a skipped job count as passed.
 #
 # Trigger:
 #   - pull_request (default events: opened / synchronize / reopened)
@@ -32,9 +32,8 @@
 # `verify.yml` and is intentionally workflow_dispatch-only — the manual gate
 # is run before a release.
 #
-# Third-party actions are SHA-pinned, except `dtolnay/rust-toolchain@stable`
-# which is a channel ref by design (tracks latest stable Rust), matching
-# `verify.yml`.
+# `.github/workflows/actions.lock` pins every action to a commit. Run
+# `gh actions-lock` after changing any `uses:`.
 
 name: ci
 
@@ -58,6 +57,12 @@ concurrency:
 permissions:
   contents: read
 
+# Cargo settings for every step. Incremental compilation only adds artifacts
+# that no later run reuses, and colors keep Cargo's output readable in the log.
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
 jobs:
   # Compares the same commits as GitHub's own path filters: for a pull
   # request, the head branch against where it left the base branch
@@ -74,7 +79,7 @@ jobs:
       skip-release-check: ${{ steps.classify.outputs.skip-release-check }}
     steps:
       # The whole history, so that both ends of the comparison are present.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -134,18 +139,16 @@ jobs:
     # useful while leaving room for a genuinely cold clippy-plus-test pass.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
 
-      # `@stable` is a channel ref by design (tracks latest stable Rust),
-      # intentionally not SHA-pinned, matching `verify.yml`.
-      # `dtolnay/rust-toolchain` uses the `minimal` rustup profile, which does
-      # NOT include `rustfmt` or `clippy`; they must be listed explicitly so
-      # the fmt-check and clippy steps below succeed.
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      # `rust-toolchain.toml` names the toolchain, its profile, and its
+      # components (`rustfmt` and `clippy` for the steps below); with no
+      # argument, `rustup toolchain install` installs that toolchain. The
+      # runner images come with rustup.
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: Swatinem/rust-cache@v2.9.3
 
       # `lance-encoding`'s build script invokes `protoc`; the runner does not
       # ship it. `lld` (the LLVM linker) is installed alongside it for the
@@ -183,12 +186,17 @@ jobs:
     if: needs.changes.outputs.skip-release-check != 'true'
     uses: ./.github/workflows/release-workflow-check.yml
 
+  # Runs on every change, Markdown-only ones included.
+  lockfile-check:
+    name: lockfile-check
+    uses: ./.github/workflows/lockfile-check.yml
+
   # `always()` rather than `!cancelled()`, so that this job also runs, and
   # fails, when the run is cancelled.
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, check, cross-platform-smoke, release-workflow-check]
+    needs: [changes, check, cross-platform-smoke, release-workflow-check, lockfile-check]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

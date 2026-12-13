@@ -16,7 +16,8 @@
 # workflow raises it with `permissions`; the job below raises it to what
 # `gh pr merge --auto` needs.
 #
-# Third-party actions are SHA-pinned.
+# `.github/workflows/actions.lock` pins every action to a commit. Run
+# `gh actions-lock` after changing any `uses:`.
 
 name: dependabot-auto-merge
 
@@ -50,7 +51,7 @@ jobs:
     steps:
       - name: Read the update metadata
         id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+        uses: dependabot/fetch-metadata@v3.1.0
 
       - name: Decide on auto-merge
         id: decide

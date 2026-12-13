@@ -14,8 +14,8 @@
 # `lance-encoding` invokes `protoc` from its build script, so it must be
 # present even for `cargo check`.
 #
-# Third-party actions are SHA-pinned, except `dtolnay/rust-toolchain@stable`
-# which is a channel ref by design (tracks latest stable Rust).
+# `.github/workflows/actions.lock` pins every action to a commit. Run
+# `gh actions-lock` after changing any `uses:`.
 
 name: cross-platform-smoke
 
@@ -28,6 +28,12 @@ on:
 
 permissions:
   contents: read
+
+# Cargo settings for every step. Incremental compilation only adds artifacts
+# that no later run reuses, and colors keep Cargo's output readable in the log.
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
 
 jobs:
   check:
@@ -43,11 +49,15 @@ jobs:
           - macos-latest
           - macos-15-intel
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      # `rust-toolchain.toml` names the toolchain; with no argument,
+      # `rustup toolchain install` installs it. The runner images come with
+      # rustup.
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: Swatinem/rust-cache@v2.9.3
 
       - name: Install protoc (Linux)
         if: runner.os == 'Linux'

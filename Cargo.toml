@@ -1,10 +1,5 @@
 [workspace]
-members = [
-    ".",
-    "xtask/generate-tiny-bert",
-    "xtask/generate-tiny-modernbert",
-    "xtask/generate-test-pdfs",
-]
+members = ["."]
 resolver = "3"
 
 [workspace.package]
@@ -23,24 +18,16 @@ repository.workspace = true
 description = "Local Markdown retrieval primitive (BM25 + on-device vector + MCP)."
 keywords = ["markdown", "search", "retrieval", "mcp", "local-first"]
 categories = ["command-line-utilities", "text-processing"]
-# Keep the published crate to what a `cargo install mdya` consumer needs.
-# Integration tests (and their fixtures), CI workflows, and repo/dev tooling
-# are not used when building from the crates.io tarball. The archives in
-# `tests/fixtures/archives` stay in, without the script that makes them:
-# the unit tests in `src/ingest/archive/tests.rs` read them, so `cargo test`
-# on the tarball passes. Anything else added under `tests/` is packaged
-# unless it is listed below. That includes an integration test split into
-# `tests/<name>/main.rs`, which fails to build from the tarball if it uses
-# `tests/common`. Check with `cargo package --list`.
+# Keep the published crate to what a `cargo install mdya` consumer needs:
+# CI workflows and repo/dev tooling are not used when building from the
+# crates.io tarball. `.cargo/` stays in, because the tests read the
+# environment variable that `.cargo/config.toml` sets, so that `cargo test` in
+# the unpacked tarball builds. `cargo install` ignores a package's local
+# configuration unless it installs with `--path`. Check with
+# `cargo package --list`.
 exclude = [
     "/.github",
-    "/.cargo",
-    "/tests/*.rs",
-    "/tests/common",
-    "/tests/fixtures/pdfs",
-    "/tests/fixtures/tiny_bert",
-    "/tests/fixtures/tiny_modernbert",
-    "/tests/fixtures/archives/generate.py",
+    "/clippy.toml",
     "/dist-workspace.toml",
     "/justfile",
     "/rustfmt.toml",
@@ -57,194 +44,196 @@ name = "mdya"
 path = "src/lib.rs"
 
 [dependencies]
-anyhow = "1"
-thiserror = "2"
-clap = { version = "4", features = ["derive", "env"] }
-arrow-array = "58"
-arrow-schema = "58"
-futures = "0.3"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "process", "net", "signal", "sync"] }
-tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-# Pure-Rust YAML (de)serializer for serde. Replaces `serde_yaml_ng`
-# (a maintenance fork of the deprecated `serde_yaml`) so the
-# `unsafe-libyaml` C-port (96%+ unsafe expressions) drops out of the
-# mdya-direct dependency edge. `serde-saphyr` builds on the
-# `granit-parser` pure-Rust stack (a fork of the original
-# `saphyr-parser` project; the "saphyr" name is historical) and is
-# one of the migration paths the upstream `serde_yml` 0.0.13 shim
-# points at for typed-only YAML consumers — which is exactly mdya's
-# usage profile (always-typed `Config` de/serialization, no
-# dynamic `Value` lookups). Upstream adopted semver at 1.0, so this
-# tracks its current major line like mdya's other stable direct
-# dependencies; `Cargo.lock`, not this file, is what keeps the resolved
-# version from drifting.
-serde-saphyr = "3"
-dirs = "7"
-shellexpand = "3"
-# Lockstep with the `lance-index` pin further down: lancedb requires the whole
-# `lance-*` ecosystem at one exact version, so bumping either crate on its own
-# cannot compile. See the note on `lance-index` for the detail.
+async-trait = "0.1.92"
+# Serves the MCP server over HTTP: accepts the connections and hands the
+# requests to rmcp's HTTP service. `axum::serve` keeps accepting after a failed
+# accept instead of returning, so one bad connection does not stop the server.
+# `tracing` lets it log a failed accept that is not about one connection, such
+# as running out of open files, as an error. The default features for JSON,
+# forms, queries, the matched path, the original URI, and tower's logging are
+# left off, as mdya does not use them.
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "tracing"] }
+# Runs the embedding models on this PC, on the CPU. Their GPU and vendor math
+# library backends are features, all left off. candle-nn and
+# candle-transformers ask for candle-core 0.11 themselves, so the build has one
+# candle-core, whose tensor type the three share.
+candle-core = { version = "0.11.1", default-features = false }
+candle-nn = { version = "0.11.1", default-features = false }
+candle-transformers = { version = "0.11.1", default-features = false }
+# Reads the command line arguments and makes the help. Without the default
+# `color`, so that the help it makes has no colors in it; the other default
+# features (`std`, `help`, `usage`, `error-context`, `suggestions`) are kept.
+# Without `env`: the environment variables are read where the components are
+# assembled, not by the argument parser.
+clap = { version = "4.6.7", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
+# Inflates the deflate data in zip files and the gzip members of tar.gz files,
+# and computes the CRC-32 of zip entries. `archive_ingest` reads the zip and tar
+# formats itself; this is only for the compression and the checksum. The tar
+# reader relies on where the gzip decoder stops at the end of a member, which
+# was checked against 1.1.10.
+flate2 = "1.1.10"
+# The shared ingest flow processes several documents at once within one task
+# (`FuturesUnordered`), because what it borrows (the progress sink) keeps it
+# from spawning a task per document, and catches the panics of the futures it
+# awaits (`FutureExt::catch_unwind`) so that it can finish the documents in
+# process before passing a panic on. Only `std` is needed for those.
+futures = { version = "0.3.34", default-features = false, features = ["std"] }
+# Walks a `directory` collection: it reads the `.gitignore` rules of the
+# repository around the directory, and tells where it could not read.
+ignore = "0.4.34"
+# Only for the traits of the tokenizer that the full-text search settings of
+# `index` build, so that `query` can find where the words of a search are in
+# a chunk. Pinned exactly to the versions lancedb uses, and moved with lancedb.
+lance-index = { version = "=14.0.2", default-features = false }
+lance-tokenizer = { version = "=14.0.2", default-features = false }
+# Pinned exactly: the components will rely on lancedb behaviour checked
+# against a specific version, so the version moves only on purpose. Used
+# without the `remote` feature (the client for a LanceDB server, which mdya
+# does not use). `default-features = false` keeps any feature lancedb adds to
+# its defaults off unless it is chosen here.
 lancedb = { version = "=0.41.0", default-features = false }
-# Embedded IPADIC dictionary for Lance's FTS `lindera/ipadic` tokenizer.
-# The `embed-ipadic` feature triggers `lindera-ipadic`'s build.rs to fetch
-# `mecab-ipadic-2.7.0-20070801.tar.gz` from Lindera.dev (md5-verified)
-# and `include_bytes!` the compiled dictionary into the rlib. At run
-# time mdya redirects Lance's `language_model_home` via the
-# `LANCE_LANGUAGE_MODEL_HOME` env var into `~/.mdya/lance-models/` and
-# writes a tiny `config.yml` whose `segmenter.dictionary: embedded://ipadic`
-# makes Lance read the embedded dictionary — no foreign disk write,
-# no `*-sys`. Pinned exact-version to mirror the `lindera v3.0.7` already
-# present transitively via `lance-tokenizer`; declaring it here unifies
-# cargo features so the transitive copy picks up `embed-ipadic`. mdya
-# itself does not call any lindera API; the direct dep exists solely to
-# set features and pin the version in `Cargo.lock`. Verified in
-# `tests/verify_lindera_ipadic.rs`.
-lindera = { version = "=3.0.7", default-features = false, features = ["embed-ipadic", "mmap"] }
-# Lockstep: the three `candle-*` crates must move together. Bumping only
-# one leaves two versions of `candle_core::Tensor` in the dep graph, and
-# any code that crosses the boundary fails to compile because the two
-# `Tensor` types are distinct. Dependabot's per-crate bump PRs therefore
-# cannot be merged individually.
-candle-core = { version = "=0.11.1", default-features = false }
-candle-nn = { version = "=0.11.1", default-features = false }
-candle-transformers = { version = "=0.11.1", default-features = false }
-tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
-hf-hub = { version = "0.5", default-features = false, features = ["tokio", "rustls-tls"] }
-# HTTP client for the optional `ollama:<model>` embedding backend.
-# reqwest is already a prod-tree dependency (pulled by hf-hub for
-# model downloads and by lancedb's namespace client), so this direct entry
-# adds no new top-level dependency — it only pins the version/features mdya
-# relies on. `default-features = false` drops `default-tls` (native-tls =
-# OpenSSL C), and that one sticks: the resolved feature set has no
-# `native-tls`. `rustls-tls` reuses the ring/rustls stack already present,
-# `json` enables the `/api/embed` (de)serialization. The Ollama endpoint is
-# plain HTTP/1 loopback, so mdya does not ask for `http2` — but the build
-# gets it anyway, because `hf-hub`'s `tokio` feature and
-# `lance-namespace-reqwest-client` each enable it and cargo unifies features
-# across the graph. Turning a feature off here narrows what mdya requires,
-# not what the final binary contains.
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-rmcp = { version = "3.4", features = ["server", "transport-io", "transport-streamable-http-server", "macros"] }
-# axum HTTP layer hosting rmcp's `StreamableHttpService` as a tower service for
-# the `mdya mcp --http` daemon. `default-features = false` + `http1` +
-# `tokio` is the minimal set rmcp's own example builds against — no multipart,
-# ws, or TLS (the daemon is loopback-only). Pure Rust, no `*-sys`.
-axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
-# Cross-platform advisory file lock for the MCP HTTP daemon pid file.
-# The daemon holds an exclusive lock on `~/.mdya/mcp.pid` for its
-# whole lifetime so a second instance refuses to start; the OS releases the
-# lock on exit *or* crash, so no stale lock survives a `kill -9`. fd-lock is
-# the rustup project's own locking crate: normal deps are `cfg-if` plus
-# `rustix` (unix) / `windows-sys` (windows), both already in the tree and
-# binding-only (no bundled C / no `cc-rs`). Verified via `cargo tree`.
-fd-lock = "4"
-# `CancellationToken` for the MCP HTTP daemon's graceful shutdown: on
-# Ctrl-C we cancel the token so rmcp's `StreamableHttpService` tears down active
-# SSE sessions instead of letting axum's graceful shutdown wait on never-ending
-# streams. Already in the tree transitively (tokio/lance); lifted to a direct
-# dep with no default features (`CancellationToken` needs none). Pure Rust.
-tokio-util = { version = "0.7", default-features = false }
-# Interactive progress UI for `mdya update-all`. Log lines coexist with the
-# bars via `cli::log_writer`, which suspends the active `MultiProgress`
-# around each tracing event (no tracing-subscriber layer involved).
-indicatif = "0.18"
-# RSS polling for the runtime memory guard. Default features
-# (component / disk / network / user) are disabled to keep transitive deps to
-# `system` only — the watchdog reads its own process's RSS and nothing else.
-sysinfo = { version = "0.40", default-features = false, features = ["system"] }
-# Markdown event-based parser for heading-aware chunking. Default
-# features (getopts / html) are disabled — chunking only needs the parser,
-# not the CLI or HTML escaping. Pure Rust, no `*-sys` / no `cc-rs`.
-# The chunker walks every document with the offset iterator, which panics
-# on some list items in 0.13.4
-# (https://github.com/pulldown-cmark/pulldown-cmark/issues/1129); the
-# chunker's tests keep those inputs. 0.13.6 also has the fixes for
-# RUSTSEC-2026-0414 and RUSTSEC-2026-0433.
+# Only to turn on `embed-ipadic` for the lindera that lance uses for
+# full-text search, so that the IPADIC dictionary is built into the binary and
+# never downloaded at run time. mdya does not call lindera itself. The
+# dictionary is fetched at build time, by lindera-ipadic's build script.
+# lindera, lindera-dictionary (which builds and loads the dictionary), and
+# lindera-ipadic (which decides which dictionary to fetch) are pinned exactly,
+# so that a build without `--locked` does not pick a newer dictionary that may
+# tokenize differently from the one an existing full-text search index was
+# built with. mdya uses the last two only for this pin. Move all three
+# together with the lindera version that lance's tokenizer requires.
+lindera = { version = "=3.0.7", default-features = false, features = ["embed-ipadic"] }
+lindera-dictionary = { version = "=3.0.7", default-features = false }
+lindera-ipadic = { version = "=3.0.7", default-features = false }
+# How much memory this process has resident, for `watchdog`, on each of the
+# operating systems, without `unsafe` in mdya. With `always_use_statm`, Linux
+# reads `/proc/self/statm`: the default, `/proc/self/smaps`, gives a more exact
+# number but is much slower, and the watchdog measures several times a second.
+# Its libc and windows-sys 0.52 are already in the build.
+memory-stats = { version = "1.2.0", features = ["always_use_statm"] }
+# Colors the names of the values in the logs and the parts of the pretty log
+# format that `gateway` writes itself. The same crate that tracing-subscriber
+# colors the rest with.
+nu-ansi-term = "0.50.3"
+# Finds the headings and blocks of a Markdown document and where they begin,
+# which is where `format` cuts it into chunks. The default features are left
+# off: `getopts` is only for its command line tool, and `html` only for
+# writing HTML. 0.13.6 or later for RUSTSEC-2026-0414 and RUSTSEC-2026-0433.
 pulldown-cmark = { version = "0.13.6", default-features = false }
-# Recursive, `.gitignore`-aware file walker for the ingest pipeline (the
-# walker behind ripgrep). Replaces the direct `walkdir` dependency; walkdir
-# stays in the tree underneath `ignore`. Of its dependencies only `ignore`
-# itself and `globset` are new to the lockfile — walkdir, same-file,
-# crossbeam-deque, memchr, regex-automata, regex-syntax, aho-corasick,
-# bstr, log and (Windows only) winapi-util were already present. Pure
-# Rust, no `*-sys` / no `cc-rs`.
-ignore = "0.4"
-# Archive collections: read `.md` / `.markdown` / `.pdf` documents straight
-# out of a `.zip` / `.tar` / `.tar.gz` / `.tgz` registered as a collection.
-# Both crates were already in the lockfile (tar under lindera-ipadic's build
-# script through lindera-dictionary's `build_rs` feature, flate2 under
-# several crates), so no package is added; tar and filetime join the runtime
-# tree. mdya walks tar and zip archives itself: tar only lends its header
-# type, and flate2 decompresses `.tar.gz` and deflated zip entries (its
-# miniz_oxide backend). tar drops its default `xattr` feature, since nothing
-# is extracted to disk. Pure Rust, no `*-sys` / no `cc-rs`.
-tar = { version = "0.4", default-features = false }
-flate2 = "1"
-# Pure Rust PDF text extractor for `.pdf` ingest.
-# Internally pulls lopdf + adobe-cmap-parser + cff-parser + encoding_rs +
-# euclid + postscript + type1-encoding-parser + unicode-normalization + log
-# + RustCrypto (aes/cbc/ecb for encrypted-PDF read path). Audited via
-# `cargo tree -p pdf-extract --edges normal | grep -E '(-sys$| -sys )'` —
-# no new `*-sys` / C-FFI binding beyond mdya's existing tree.
-pdf-extract = "0.12"
-# SHA-256 for `chunks.source_hash` two-stage incremental judgment.
-# RustCrypto, pure Rust.
-sha2 = "0.11"
-# `chrono::DateTime<Utc>` is the canonical mtime type for the chunks /
-# sources schemas; already present in the tree transitively via lancedb,
-# lifted to a direct dep here so the ingest module owns its semantic
-# version.
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-# JSON Schema derive for `SearchResponse` / `SearchHit` / `SearchMode`.
-# Already pulled transitively by `rmcp` 2.1 (default +
-# `chrono04` features), lifted to a direct dep so the search module's
-# `#[derive(JsonSchema)]` invocations have an explicit version pin and
-# do not regress if rmcp narrows its feature set later. `derive` is
-# part of `default` (verified against `GREsau/schemars` v1.2.1
-# `Cargo.toml`), so no `features = [...]` override is needed. Pure
-# Rust, no `*-sys`.
-schemars = "1"
-# `FullTextSearchQuery` / `SCORE_COL` for `mdya search fts`.
-# lancedb's `query.rs` doc example also imports them directly from
-# `lance-index`; lancedb does not re-export them. Pinned exactly to the
-# version lancedb resolves transitively — lancedb 0.41 requires the whole
-# `lance-*` ecosystem at `=14.0.2`, and a direct pin that disagrees puts two
-# `FullTextSearchQuery` types in the tree, so `full_text_search` fails to
-# typecheck. Bump this, the `[dev-dependencies]` copy, and `lancedb` in one
-# step. Pure Rust, no `*-sys`.
-lance-index = "=14.0.2"
+# The HTTP client for fetching models from Hugging Face and for handing
+# embedding to Ollama. 0.12 rather than the latest 0.13, with the same
+# features that lance's namespace client already uses (rustls with the ring
+# provider, the operating system's root certificates, JSON), so that this adds
+# no crate to the binary. 0.13 would put a second copy of reqwest in the
+# binary; the 0.13 in Cargo.lock is only for the build script of
+# lindera-ipadic. Move to 0.13 once the reqwest in lancedb's dependencies is
+# 0.13.
+reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls-native-roots"] }
+# The MCP server, over stdio (`server`, which reads and writes any async reader
+# and writer) and over HTTP (`transport-streamable-http-server`). Without the
+# default `macros`: the tools are defined by hand, so that a tool input that
+# does not fit its schema is a tool error naming the input, not a JSON-RPC
+# error. Its build script compiles nothing: it only sets git's hooks path to
+# `.githooks` in the directory two levels above rmcp's own, when that
+# directory holds both `.githooks` and `.git`. mdya's repository has no
+# `.githooks`, so the script does nothing even when the dependencies are
+# vendored into it.
+rmcp = { version = "3.9.0", default-features = false, features = ["server", "transport-streamable-http-server"] }
+# The JSON Schema of the MCP tools' results, made from the same types that the
+# CLI writes as JSON. rmcp, the MCP library the server uses, depends on
+# schemars 1 as well, so the two share one copy.
+schemars = "1.2.3"
+serde = { version = "1.0.230", features = ["derive"] }
+# 1.0.157 or later for RUSTSEC-2026-0649, RUSTSEC-2026-0650 and
+# RUSTSEC-2026-0659.
+serde_json = "1.0.157"
+# The SHA-256 of a document's body, which `index` keeps to tell whether a
+# document changed. lancedb's dependencies already build both sha2 0.10 and
+# 0.11, so this adds no crate to the build; 0.11 is the latest. Pure Rust: no C
+# and no build script. Its inline assembly is only for loongarch64 and RISC-V,
+# which none of mdya's release targets are.
+sha2 = "0.11.1"
+tempfile = "3.27.0"
+# Measures the width of the terminal that stderr is, so that the one-line
+# progress display fills the line without wrapping. It uses the rustix and
+# windows-sys that the build already has, without `unsafe` in mdya.
+terminal_size = "0.4.4"
+thiserror = "2.0.21"
+# Splits texts into the tokens the models on this PC take. Without the default
+# features, which bring in C (onig) and C++ (esaxx_fast) code; regular
+# expressions come from fancy-regex instead.
+tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
+# `rt-multi-thread`: `gateway` runs the asynchronous work on a runtime with
+# several threads, as a component may need more than one thread to keep from
+# holding up the others. `time`: the MCP server over stdio waits a limited
+# time for what it wrote to reach stdout. The build already enables both
+# through other dependencies; mdya asks for them here as it uses them itself.
+tokio = { version = "1.54.1", features = ["fs", "io-util", "net", "rt", "rt-multi-thread", "sync", "time"], default-features = false }
+# `TaskTracker`, with which the MCP server waits for the tool calls in
+# progress before it returns. `rt` brings in only futures-util, which the
+# build already has.
+tokio-util = { version = "0.7.20", default-features = false, features = ["rt"] }
+# The components log through the `tracing` macros, and `gateway` sets the
+# receiver that writes the logs out. mdya asks for only `std`, not the default
+# `attributes` feature (`#[instrument]`). A component that uses
+# `#[instrument]` asks for `attributes` here first: it is enabled today only
+# because lancedb depends on `tracing` with its default features.
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+# For the pretty log format that `gateway` writes itself: a log of the `log`
+# crate arrives with `log` as its target and its real target among its values,
+# and `NormalizeEvent` gives the real one back, as tracing-subscriber's own
+# formats do with its `tracing-log` feature.
+tracing-log = { version = "0.2.0", default-features = false }
+# Writes the logs out. `fmt` writes them in the three output formats (`json`
+# for the JSON one), `ansi` colors them, and `env-filter` picks them by the
+# directives of `--log-level` and `RUST_LOG`. With `tracing-log`, setting the
+# receiver also sets it as the receiver of the `log` crate, which datafusion,
+# lance, reqwest, tokenizers, and other dependencies log through, so that
+# their logs are picked and written out in the same way. The log receiver test
+# double (src/test_support/log_receiver.rs) uses `registry` as well.
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["ansi", "env-filter", "fmt", "json", "registry", "std", "tracing-log"] }
+# Reads the text of PDF documents for `format`. The default features are left
+# off: `ai` is for calling an outside AI service and adds an HTTP client,
+# `refine` only acts on Markdown output, and nothing in this version switches
+# on `fast-parse`. It also declares a `cdylib`, so a build leaves its dynamic
+# library in `target/`; mdya links the `rlib`.
+unpdf = { version = "0.54.0", default-features = false }
 
-[features]
-default = []
-metal = ["candle-core/metal", "candle-nn/metal", "candle-transformers/metal"]
-cuda = ["candle-core/cuda", "candle-nn/cuda", "candle-transformers/cuda"]
+[target.'cfg(unix)'.dependencies]
+# Puts a pipe on the process's stdout (fd 1), so that what the libraries write
+# there goes to the logs and not to the user's stdout, without `unsafe` in
+# mdya. The build already has rustix, through tempfile and terminal_size;
+# `stdio` adds only its functions for the standard streams.
+rustix = { version = "1.1.4", features = ["stdio"] }
 
-[dev-dependencies]
-assert_cmd = "2"
-insta = "1"
-predicates = "3"
-rmcp = { version = "3.4", features = ["client", "transport-child-process", "transport-streamable-http-client-reqwest"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "process"] }
-anyhow = "1"
-tempfile = "3"
-futures = "0.3"
-arrow-array = "58"
-arrow-schema = "58"
-lance-index = "=14.0.2"
-# Builds zip archives in the archive collection tests. candle-core also
-# depends on zip 9 (`^9.1.3` in 0.11.1), so both resolve to one copy in the
-# lockfile; a different major here would add a second.
-zip = { version = "9.4", default-features = false, features = ["deflate-flate2"] }
+[target.'cfg(windows)'.dependencies]
+# Puts the same pipe on the C runtime's standard output, which the C code in
+# the build writes through (`_open_osfhandle` and `_dup2`). The build already
+# has libc.
+libc = "0.2.186"
+# Puts the same pipe on the process's standard output handle, which Rust's
+# standard library writes through, and writes mdya's results to a console in
+# UTF-16 as the standard library does. The build already has windows-sys
+# 0.61.2 with these features.
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_Console"] }
 
 [profile.release]
 lto = "thin"
-strip = "symbols"
+# Strip the debug information but keep the symbols, so that the backtrace that
+# mdya writes on an unexpected failure names the functions it went through on
+# Linux and macOS. On Windows, rustc does not use this setting. The backtrace
+# looks for the names in a `.pdb` file there, which mdya is shipped without;
+# even beside the `.pdb` file that the release settings make, it does not name
+# mdya's functions.
+strip = "debuginfo"
 opt-level = 3
 codegen-units = 1
-panic = "abort"
+# Unwind on panic, so that `gateway` can catch an unexpected failure and
+# report it: the CLI exits with a message asking for a bug report; the MCP
+# server fails only the tool call that panicked and keeps serving, and stops
+# in the same way as the CLI only when a panic outside the tool calls leaves
+# it unable to go on.
+panic = "unwind"
 
 # The profile that 'dist' will build with
 [profile.dist]
@@ -252,13 +241,39 @@ inherits = "release"
 lto = "thin"
 
 [lints.clippy]
-# `serde-saphyr` (and the deprecated `serde_yaml` it transitively replaces
-# under `lindera`) carries a larger `Error` enum than its predecessors, so
-# `Result<_, ConfigError>` / `Result<_, IngestError>` / `Result<_, SearchError>`
-# now trip clippy's `result_large_err` size threshold. Boxing the error
-# variants in each enum would be a workspace-wide ergonomic regression
-# (every `?` site loses direct field access on the source), so the lint is
-# accepted here. The same rationale is implicit in clippy's own
-# documentation, which calls the lint a soft suggestion appropriate for
-# crates with intentionally rich error payloads.
-result_large_err = "allow"
+# In MCP stdio mode, stdout carries the protocol, so only the `gateway` module
+# writes to it. `print!` and `println!` are allowed for the whole `gateway`
+# module (src/gateway.rs). `std::io::stdout` is in `disallowed-methods`
+# (clippy.toml).
+print_stdout = "deny"
+# The methods listed in clippy.toml: `std::io::stdout` and the `std::env`
+# functions that read or set environment variables.
+disallowed_methods = "deny"
+# An unexpected failure is a panic; every expected failure is an error value.
+# Outside tests, `.unwrap()` is not used. `.expect()` and `panic!` are used
+# only where the code can say why the call cannot fail: write that reason in
+# the message, and acknowledge the call with `#[expect(clippy::expect_used)]`
+# or `#[expect(clippy::panic)]` on the enclosing statement or item.
+# Tests may use all four: clippy.toml allows the first three in tests, and
+# src/lib.rs allows `unimplemented!` in the library's unit tests. A test crate
+# under `tests/` needs the same `cfg_attr` at its top to use `unimplemented!`.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unimplemented = "deny"
+
+[dev-dependencies]
+# The arrow major version that lancedb 0.41.0 uses. Tests build record batches
+# for lancedb with these, so another major version would be a second,
+# incompatible copy of the same types.
+arrow-array = "58"
+arrow-schema = "58"
+futures = "0.3.34"
+# The tests of the pipe on the process's stdout write to it through the C
+# library, as the C code in the build does.
+libc = "0.2.186"
+# `io-util` and `net` for the tests that answer HTTP requests in place of a
+# server, on a local port. `time` for the MCP server's tests that check that
+# it is still waiting a while later. `test-util` to start the MCP server with
+# its clock paused, so that a wait inside rmcp ends at once.
+tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "test-util", "time"] }

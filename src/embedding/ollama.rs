@@ -1,400 +1,508 @@
-//! `OllamaEmbedder` — optional `ollama:<model>` embedding backend.
-//!
-//! Sends text to a local Ollama server's `/api/embed` endpoint instead of
-//! running on-device candle inference. Opt-in via `config.yml`'s
-//! `embedding.model: ollama:<model>`; the default `cl-nagoya/ruri-v3-30m`
-//! path is unaffected. mdya treats the model as an opaque embedding service:
-//! it sends raw text with no retrieval prefix (any prefix the model needs is
-//! the Ollama model template's responsibility) and learns the
-//! vector dimension by probing the endpoint once at construction.
-//!
-//! ## Locality
-//! The endpoint comes entirely from `config.yml`'s
-//! `embedding.ollama.endpoint` key (default `http://127.0.0.1:11434`,
-//! matching Ollama's own bind). mdya honours the YAML value verbatim
-//! and never reads any environment variable to derive the endpoint —
-//! that closes the "ambient env var redirects the request off-device"
-//! surface. Pointing the YAML value at a non-loopback host is a
-//! deliberate user choice and means embedding text leaves the device;
-//! there is no code guard against this, only the explicit YAML opt-in.
-//!
-//! ## Sync/async bridge
-//! The [`Embedder`] trait is synchronous and is called from blocking contexts
-//! (`block_in_place` in search, `spawn_blocking` in ingest). reqwest is async,
-//! and `reqwest::blocking` panics inside `block_in_place`. So each embedder
-//! owns one dedicated OS thread running its own current-thread runtime; the
-//! sync methods hand a job to that thread over a `std::sync::mpsc` channel and
-//! block on the reply. The calling thread only does a std channel `recv()`,
-//! which never touches the ambient tokio runtime, so it is panic-proof from
-//! any context.
+//! Handing embedding to Ollama: preparing the model by learning its dimension
+//! from Ollama, and telling chunks and queries that exceed the context length
+//! apart.
 
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::thread;
+use std::num::NonZeroUsize;
+use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
+use async_trait::async_trait;
 
-use super::{EmbedError, Embedder};
+use super::EmbeddingError;
+use super::prepared::{ModelPreparation, PreparedModel};
+use crate::types::{BoxError, ChunkEmbedding, EmbeddingVector};
 
-/// `config.yml` `embedding.model` prefix that selects this backend.
-pub const OLLAMA_PREFIX: &str = "ollama:";
+mod http;
 
-/// Maximum number of UTF-8 bytes of a server-returned error body that
-/// `sanitize_error_body` will splice into an `EmbedError::Ollama`
-/// message. A malicious or misconfigured Ollama process could otherwise
-/// return a multi-gigabyte body that `EmbedError` would have to carry
-/// to the logger. The chosen size is enough to surface a typical
-/// Ollama JSON error reply while keeping the message bounded. Note
-/// the actual upper bound on `sanitize_error_body`'s return value is
-/// `ERROR_BODY_MAX_BYTES + 3` (the ellipsis `…` is 3 UTF-8 bytes), so
-/// callers can size their downstream buffers as `~ERROR_BODY_MAX_BYTES`
-/// without an explicit headroom calculation.
-const ERROR_BODY_MAX_BYTES: usize = 512;
+pub(super) use http::HttpEmbedEndpoint;
 
-/// Embedding backend that delegates inference to a local Ollama server.
-pub struct OllamaEmbedder {
-    /// The full `config.yml` value (`ollama:<model>`). This is the pin stored
-    /// on every chunk (`chunks.embedding_model`), so `model_id` returns it
-    /// verbatim — not the bare model name sent to the API.
-    model_id: String,
-    /// Probed at construction (`/api/embed` reports no dimension field, so we
-    /// read it off the first embedding's length).
-    dim: usize,
-    bridge: EmbedBridge,
+// Tests that talk to a real Ollama, run by hand.
+#[cfg(test)]
+mod real_ollama_tests;
+
+/// How many chunks one call hands to Ollama.
+#[expect(clippy::expect_used)]
+pub(super) const MAX_CHUNKS_PER_CALL: NonZeroUsize = NonZeroUsize::new(32).expect("32 is not zero");
+
+/// The text embedded once to learn the model's dimension.
+const DIMENSION_PROBE: &str = "dimension";
+
+/// One request to Ollama's embedding endpoint.
+#[async_trait]
+pub(super) trait EmbedEndpoint: Send + Sync {
+    /// Embeds `inputs`, in order. With `truncate`, Ollama cuts each input
+    /// that exceeds the context length to fit; without it, Ollama refuses the
+    /// whole request when any input exceeds it.
+    async fn embed(
+        &self,
+        inputs: &[&str],
+        truncate: bool,
+    ) -> Result<Vec<EmbeddingVector>, EmbedFailure>;
 }
 
-impl OllamaEmbedder {
-    /// Construct from the full `embedding.model` string (e.g.
-    /// `ollama:nomic-embed-text`). Spawns the worker thread and probes the
-    /// endpoint once to learn the vector dimension. The probe runs off the
-    /// async scheduler via `spawn_blocking`, so it never blocks a runtime
-    /// worker. Requires the Ollama server to be reachable.
-    pub async fn new(model_id: &str, endpoint: &str) -> Result<Self, EmbedError> {
-        let model = parse_ollama_model(model_id)?;
-        // Drop a trailing `/` so the `{base}/api/embed` request URL never
-        // collapses into `//api/embed`. The endpoint otherwise flows through
-        // unchanged — mdya does not silently rewrite what the user wrote in
-        // `config.yml`.
-        let base = endpoint.trim_end_matches('/').to_string();
-        let bridge = EmbedBridge::spawn(base, model);
-        let dim = probe_dim(bridge.clone()).await?;
-        Ok(Self {
-            model_id: model_id.to_string(),
-            dim,
-            bridge,
-        })
+/// Why a request to Ollama failed.
+#[derive(Debug)]
+pub(super) enum EmbedFailure {
+    /// An input exceeds the context length. Only without `truncate`.
+    ExceedsContextLength,
+    /// Ollama cannot be used. The source tells why.
+    Unavailable(BoxError),
+}
+
+/// Makes the connection to Ollama. It may fail, for example when the TLS
+/// configuration cannot be loaded, so it runs when the model is prepared,
+/// not when the component is created.
+pub(super) type Connect = Box<dyn Fn() -> Result<Arc<dyn EmbedEndpoint>, BoxError> + Send + Sync>;
+
+/// Prepares a model that Ollama runs: connects, and learns the dimension by
+/// embedding a short text.
+pub(super) struct OllamaPreparation {
+    connect: Connect,
+}
+
+impl OllamaPreparation {
+    pub(super) fn new(connect: Connect) -> Self {
+        Self { connect }
     }
 }
 
-impl Embedder for OllamaEmbedder {
-    fn model_id(&self) -> &str {
-        &self.model_id
-    }
-
-    fn dim(&self) -> usize {
-        self.dim
-    }
-
-    // Query and passage embed identically: mdya applies no prefix, so there
-    // is no query/passage distinction to make.
-    fn embed_queries(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, EmbedError> {
-        self.bridge.embed(texts)
-    }
-
-    fn embed_passages(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, EmbedError> {
-        self.bridge.embed(texts)
-    }
-}
-
-/// Split the Ollama model name out of the full `ollama:<name>` pin.
-fn parse_ollama_model(model_id: &str) -> Result<String, EmbedError> {
-    let name = model_id
-        .strip_prefix(OLLAMA_PREFIX)
-        .ok_or_else(|| EmbedError::Ollama(format!("'{model_id}' is not an 'ollama:' model")))?;
-    if name.is_empty() {
-        return Err(EmbedError::Ollama(
-            "model name after 'ollama:' is empty".to_string(),
-        ));
-    }
-    Ok(name.to_string())
-}
-
-/// Probe the endpoint for the model's output dimension. Runs the blocking
-/// bridge call on a `spawn_blocking` thread so construction (an async fn) does
-/// not stall a runtime worker.
-async fn probe_dim(bridge: EmbedBridge) -> Result<usize, EmbedError> {
-    let embeddings = tokio::task::spawn_blocking(move || bridge.embed(&["dim probe"]))
-        .await
-        .map_err(|e| EmbedError::Ollama(format!("dim probe task: {e}")))??;
-    embeddings
-        .first()
-        .map(Vec::len)
-        .filter(|&d| d > 0)
-        .ok_or_else(|| EmbedError::Ollama("dim probe returned no embedding".to_string()))
-}
-
-/// Blocking handle to the worker thread (see module docs). Cloneable so the
-/// constructor's dim probe and steady-state embed calls share one worker.
-#[derive(Clone)]
-struct EmbedBridge {
-    jobs: Sender<EmbedJob>,
-}
-
-impl EmbedBridge {
-    /// Spawn the worker thread; it owns a current-thread runtime + reqwest
-    /// client and serves jobs until every `EmbedBridge` clone is dropped.
-    fn spawn(base_url: String, model: String) -> Self {
-        let (jobs_tx, jobs_rx) = mpsc::channel();
-        thread::spawn(move || worker_loop(&base_url, &model, &jobs_rx));
-        Self { jobs: jobs_tx }
-    }
-
-    /// Block until the worker returns embeddings. Safe from any context: the
-    /// only blocking primitive touched here is std mpsc, never the ambient
-    /// tokio runtime.
-    fn embed(&self, texts: &[&str]) -> Result<Vec<Vec<f32>>, EmbedError> {
-        if texts.is_empty() {
-            return Ok(Vec::new());
+#[async_trait]
+impl ModelPreparation for OllamaPreparation {
+    async fn prepare(&self) -> Result<Arc<dyn PreparedModel>, EmbeddingError> {
+        let endpoint = (self.connect)().map_err(unavailable)?;
+        let vectors = endpoint
+            .embed(&[DIMENSION_PROBE], true)
+            .await
+            .map_err(EmbedFailure::into_error)?;
+        let dimension = single_vector(vectors)?.len();
+        if dimension == 0 {
+            return Err(unavailable(Box::new(EmptyVector)));
         }
-        let (reply_tx, reply_rx) = mpsc::channel();
-        let job = EmbedJob {
-            inputs: texts.iter().map(|t| (*t).to_string()).collect(),
-            reply: reply_tx,
+        Ok(Arc::new(OllamaModel {
+            endpoint,
+            dimension,
+        }))
+    }
+}
+
+/// A model that Ollama runs, with the dimension learned when it was prepared.
+struct OllamaModel {
+    endpoint: Arc<dyn EmbedEndpoint>,
+    dimension: usize,
+}
+
+impl OllamaModel {
+    /// Embeds one chunk on its own: whole when it fits the context length,
+    /// otherwise its beginning that fits.
+    async fn embed_one_chunk(&self, text: &str) -> Result<ChunkEmbedding, EmbeddingError> {
+        let (vectors, covers_whole_chunk) = match self.endpoint.embed(&[text], false).await {
+            Ok(vectors) => (vectors, true),
+            Err(EmbedFailure::ExceedsContextLength) => {
+                let vectors = self
+                    .endpoint
+                    .embed(&[text], true)
+                    .await
+                    .map_err(EmbedFailure::into_error)?;
+                (vectors, false)
+            }
+            Err(failure) => return Err(failure.into_error()),
         };
-        self.jobs
-            .send(job)
-            .map_err(|_| EmbedError::Ollama("embed worker thread is gone".to_string()))?;
-        reply_rx
-            .recv()
-            .map_err(|_| EmbedError::Ollama("embed worker dropped the reply".to_string()))?
-    }
-}
-
-/// One embed job: the input texts and a reply channel for the result.
-struct EmbedJob {
-    inputs: Vec<String>,
-    reply: Sender<Result<Vec<Vec<f32>>, EmbedError>>,
-}
-
-fn worker_loop(base_url: &str, model: &str, jobs: &Receiver<EmbedJob>) {
-    let runtime = match tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(e) => {
-            // Fail every queued job loudly instead of letting callers hang on
-            // `recv()` forever when the worker cannot start.
-            let message = format!("build ollama worker runtime: {e}");
-            for job in jobs.iter() {
-                let _ = job.reply.send(Err(EmbedError::Ollama(message.clone())));
-            }
-            return;
-        }
-    };
-    let client = reqwest::Client::new();
-    for job in jobs.iter() {
-        let result = runtime.block_on(request_embeddings(&client, base_url, model, &job.inputs));
-        let _ = job.reply.send(result);
-    }
-}
-
-async fn request_embeddings(
-    client: &reqwest::Client,
-    base_url: &str,
-    model: &str,
-    inputs: &[String],
-) -> Result<Vec<Vec<f32>>, EmbedError> {
-    let url = format!("{base_url}/api/embed");
-    let response = client
-        .post(&url)
-        .json(&EmbedRequest {
-            model,
-            input: inputs,
+        Ok(ChunkEmbedding {
+            vector: single_vector(vectors)?,
+            covers_whole_chunk,
         })
-        .send()
-        .await
-        .map_err(|e| EmbedError::Ollama(format!("POST {url}: {e}")))?;
-    let status = response.status();
-    if !status.is_success() {
-        let body = response.text().await.unwrap_or_default();
-        return Err(EmbedError::Ollama(format!(
-            "{url} returned {status}: {}",
-            sanitize_error_body(&body)
-        )));
     }
-    let parsed: EmbedResponse = response
-        .json()
-        .await
-        .map_err(|e| EmbedError::Ollama(format!("decode /api/embed response: {e}")))?;
-    Ok(parsed.embeddings)
 }
 
-/// Sanitize a server-returned error body before splicing it into an
-/// `EmbedError::Ollama` message: drop ANSI CSI escape sequences (`ESC
-/// [ … letter`) plus other control characters so a malicious server
-/// cannot inject terminal control codes into mdya's stderr or
-/// `tracing` output, then truncate to `ERROR_BODY_MAX_BYTES` so a
-/// server returning a multi-gigabyte body cannot make the error
-/// message itself the failure mode. CR/LF/HT are kept so multi-line
-/// server-side messages still read naturally.
-///
-/// **Scope**: only CSI sequences are matched as escape sequences.
-/// Other ANSI introducers (OSC `ESC ]`, SS3 `ESC O`, etc.) have their
-/// `ESC` byte dropped by the introducer rule but their payload survives
-/// as ordinary characters. That is intentional — without the `ESC`
-/// the terminal cannot reinterpret the payload as a control sequence,
-/// so the residue is at worst noisy text, not an injection vector.
-fn sanitize_error_body(raw: &str) -> String {
-    let trimmed = raw.trim();
-    let mut out = String::with_capacity(trimmed.len().min(ERROR_BODY_MAX_BYTES));
-    let mut in_csi_escape = false;
-    let mut byte_len = 0usize;
-    for c in trimmed.chars() {
-        // ESC (`\x1b`) introduces an ANSI escape sequence; skip until
-        // the closing letter (CSI: `ESC [ … letter`). For
-        // single-character ESC sequences without a `[` follow-up the
-        // next character closes it, which still drops the unsafe byte.
-        if c == '\x1b' {
-            in_csi_escape = true;
-            continue;
-        }
-        if in_csi_escape {
-            if c.is_ascii_alphabetic() {
-                in_csi_escape = false;
+#[async_trait]
+impl PreparedModel for OllamaModel {
+    fn dimension(&self) -> usize {
+        self.dimension
+    }
+
+    // Ollama does not say which input exceeded the context length, only that
+    // one did. So the chunks go together first, and one by one only when one
+    // of them is too long.
+    async fn embed_chunks(&self, texts: &[&str]) -> Result<Vec<ChunkEmbedding>, EmbeddingError> {
+        match self.endpoint.embed(texts, false).await {
+            Ok(vectors) => Ok(vectors
+                .into_iter()
+                .map(|vector| ChunkEmbedding {
+                    vector,
+                    covers_whole_chunk: true,
+                })
+                .collect()),
+            Err(EmbedFailure::ExceedsContextLength) => {
+                let mut embeddings = Vec::with_capacity(texts.len());
+                for text in texts {
+                    embeddings.push(self.embed_one_chunk(text).await?);
+                }
+                Ok(embeddings)
             }
-            continue;
+            Err(failure) => Err(failure.into_error()),
         }
-        // Drop other control characters except CR/LF/HT so the message
-        // cannot embed bell, backspace, etc.
-        if c.is_control() && c != '\n' && c != '\r' && c != '\t' {
-            continue;
-        }
-        let c_len = c.len_utf8();
-        if byte_len + c_len > ERROR_BODY_MAX_BYTES {
-            out.push('…');
-            break;
-        }
-        out.push(c);
-        byte_len += c_len;
     }
-    out
+
+    async fn embed_query(&self, query: &str) -> Result<EmbeddingVector, EmbeddingError> {
+        match self.endpoint.embed(&[query], false).await {
+            Ok(vectors) => single_vector(vectors),
+            Err(EmbedFailure::ExceedsContextLength) => {
+                Err(EmbeddingError::QueryExceedsContextLength)
+            }
+            Err(failure) => Err(failure.into_error()),
+        }
+    }
 }
 
-#[derive(Serialize)]
-struct EmbedRequest<'a> {
-    model: &'a str,
-    input: &'a [String],
+impl EmbedFailure {
+    /// The error for a failure where exceeding the context length cannot
+    /// happen or is not expected.
+    fn into_error(self) -> EmbeddingError {
+        match self {
+            Self::ExceedsContextLength => unavailable(Box::new(UnexpectedContextLengthError)),
+            Self::Unavailable(source) => unavailable(source),
+        }
+    }
 }
 
-#[derive(Deserialize)]
-struct EmbedResponse {
-    embeddings: Vec<Vec<f32>>,
+/// The vector of a request with one input. Ollama returning another number of
+/// vectors means it cannot be used as expected.
+fn single_vector(vectors: Vec<EmbeddingVector>) -> Result<EmbeddingVector, EmbeddingError> {
+    let returned = vectors.len();
+    let mut vectors = vectors.into_iter();
+    match (vectors.next(), vectors.next()) {
+        (Some(vector), None) => Ok(vector),
+        _ => Err(unavailable(Box::new(NotOneVector { returned }))),
+    }
 }
+
+fn unavailable(source: BoxError) -> EmbeddingError {
+    EmbeddingError::ModelUnavailable { source }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("Ollama returned {returned} embedding vectors for one input")]
+struct NotOneVector {
+    returned: usize,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("Ollama returned an embedding vector with no values")]
+struct EmptyVector;
+
+#[derive(Debug, thiserror::Error)]
+#[error("Ollama answered that the input exceeds the context length, although truncation was on")]
+struct UnexpectedContextLengthError;
 
 #[cfg(test)]
 mod tests {
+    use std::error::Error as _;
+    use std::sync::Mutex;
+
     use super::*;
 
-    #[test]
-    fn parse_ollama_model_strips_the_prefix() {
+    /// A request the double received.
+    #[derive(Clone, Debug, PartialEq)]
+    struct Request {
+        inputs: Vec<String>,
+        truncate: bool,
+    }
+
+    /// Stands in for Ollama. Inputs longer than `context_length` bytes exceed
+    /// the context length; truncating keeps their first `context_length`
+    /// bytes. The vector of a text is its length, repeated `dimension` times.
+    struct TestEndpoint {
+        dimension: usize,
+        context_length: usize,
+        unavailable: bool,
+        requests: Mutex<Vec<Request>>,
+    }
+
+    impl TestEndpoint {
+        fn new(dimension: usize, context_length: usize) -> Self {
+            Self {
+                dimension,
+                context_length,
+                unavailable: false,
+                requests: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn requests(&self) -> Vec<Request> {
+            self.requests.lock().unwrap().clone()
+        }
+
+        fn vector(&self, length: usize) -> EmbeddingVector {
+            vec![length as f32; self.dimension]
+        }
+    }
+
+    #[async_trait]
+    impl EmbedEndpoint for TestEndpoint {
+        async fn embed(
+            &self,
+            inputs: &[&str],
+            truncate: bool,
+        ) -> Result<Vec<EmbeddingVector>, EmbedFailure> {
+            self.requests.lock().unwrap().push(Request {
+                inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
+                truncate,
+            });
+            if self.unavailable {
+                return Err(EmbedFailure::Unavailable("Ollama is not running".into()));
+            }
+            let too_long = inputs.iter().any(|input| input.len() > self.context_length);
+            if too_long && !truncate {
+                return Err(EmbedFailure::ExceedsContextLength);
+            }
+            Ok(inputs
+                .iter()
+                .map(|input| self.vector(input.len().min(self.context_length)))
+                .collect())
+        }
+    }
+
+    async fn prepared(
+        endpoint: Arc<TestEndpoint>,
+    ) -> Result<Arc<dyn PreparedModel>, EmbeddingError> {
+        let preparation = OllamaPreparation::new(Box::new(move || Ok(endpoint.clone())));
+        preparation.prepare().await
+    }
+
+    #[tokio::test]
+    async fn learns_the_dimension_by_embedding_a_short_text() {
+        let endpoint = Arc::new(TestEndpoint::new(3, 100));
+
+        let model = prepared(endpoint.clone()).await.unwrap();
+
+        assert_eq!(model.dimension(), 3);
         assert_eq!(
-            parse_ollama_model("ollama:nomic-embed-text").expect("valid"),
-            "nomic-embed-text"
+            endpoint.requests(),
+            vec![Request {
+                inputs: vec![DIMENSION_PROBE.to_owned()],
+                truncate: true,
+            }]
         );
     }
 
-    #[test]
-    fn parse_ollama_model_rejects_missing_prefix() {
-        let err = parse_ollama_model("cl-nagoya/ruri-v3-30m").expect_err("no prefix");
-        assert!(err.to_string().contains("not an 'ollama:' model"));
+    #[tokio::test]
+    async fn reports_why_ollama_cannot_be_used_when_preparing() {
+        let endpoint = Arc::new(TestEndpoint {
+            unavailable: true,
+            ..TestEndpoint::new(3, 100)
+        });
+
+        let error = prepared(endpoint).await.err().unwrap();
+
+        assert!(matches!(error, EmbeddingError::ModelUnavailable { .. }));
+        assert_eq!(error.source().unwrap().to_string(), "Ollama is not running");
     }
 
-    #[test]
-    fn parse_ollama_model_rejects_empty_name() {
-        let err = parse_ollama_model("ollama:").expect_err("empty name");
-        assert!(err.to_string().contains("empty"));
+    #[tokio::test]
+    async fn reports_why_it_cannot_connect_to_ollama() {
+        let preparation = OllamaPreparation::new(Box::new(|| Err("no TLS roots".into())));
+
+        let error = preparation.prepare().await.err().unwrap();
+
+        assert!(matches!(error, EmbeddingError::ModelUnavailable { .. }));
+        assert_eq!(error.source().unwrap().to_string(), "no TLS roots");
     }
 
-    #[test]
-    fn sanitize_error_body_passes_short_text_through() {
-        assert_eq!(sanitize_error_body("model not found"), "model not found");
+    #[tokio::test]
+    async fn embeds_chunks_that_fit_in_one_request_without_truncation() {
+        let endpoint = Arc::new(TestEndpoint::new(2, 5));
+        let model = prepared(endpoint.clone()).await.unwrap();
+
+        let embeddings = model.embed_chunks(&["ab", "abcd"]).await.unwrap();
+
+        assert_eq!(
+            embeddings,
+            vec![
+                ChunkEmbedding {
+                    vector: vec![2.0, 2.0],
+                    covers_whole_chunk: true,
+                },
+                ChunkEmbedding {
+                    vector: vec![4.0, 4.0],
+                    covers_whole_chunk: true,
+                },
+            ]
+        );
+        assert_eq!(
+            endpoint.requests()[1..],
+            [Request {
+                inputs: vec!["ab".to_owned(), "abcd".to_owned()],
+                truncate: false,
+            }]
+        );
     }
 
-    #[test]
-    fn sanitize_error_body_strips_ansi_color_escape() {
-        let raw = "\x1b[31mboom\x1b[0m at line 1";
-        assert_eq!(sanitize_error_body(raw), "boom at line 1");
+    #[tokio::test]
+    async fn embeds_the_beginning_of_a_chunk_that_exceeds_the_context_length() {
+        let endpoint = Arc::new(TestEndpoint::new(2, 5));
+        let model = prepared(endpoint.clone()).await.unwrap();
+
+        let embeddings = model.embed_chunks(&["ab", "abcdefgh"]).await.unwrap();
+
+        assert_eq!(
+            embeddings,
+            vec![
+                ChunkEmbedding {
+                    vector: vec![2.0, 2.0],
+                    covers_whole_chunk: true,
+                },
+                ChunkEmbedding {
+                    vector: vec![5.0, 5.0],
+                    covers_whole_chunk: false,
+                },
+            ]
+        );
+        let request = |inputs: &[&str], truncate| Request {
+            inputs: inputs.iter().map(|input| (*input).to_owned()).collect(),
+            truncate,
+        };
+        assert_eq!(
+            endpoint.requests()[1..],
+            [
+                request(&["ab", "abcdefgh"], false),
+                request(&["ab"], false),
+                request(&["abcdefgh"], false),
+                request(&["abcdefgh"], true),
+            ]
+        );
     }
 
-    #[test]
-    fn sanitize_error_body_drops_other_control_characters() {
-        // Bell + backspace + form feed must not survive into the log
-        // message; tab / newline / carriage return are kept.
-        let raw = "abc\x07\x08\x0Cdef\nghi\tjkl";
-        assert_eq!(sanitize_error_body(raw), "abcdef\nghi\tjkl");
+    #[tokio::test]
+    async fn embeds_a_query_that_fits_the_context_length() {
+        let endpoint = Arc::new(TestEndpoint::new(2, 5));
+        let model = prepared(endpoint.clone()).await.unwrap();
+
+        assert_eq!(model.embed_query("abc").await.unwrap(), vec![3.0, 3.0]);
+        assert_eq!(
+            endpoint.requests()[1..],
+            [Request {
+                inputs: vec!["abc".to_owned()],
+                truncate: false,
+            }]
+        );
     }
 
-    #[test]
-    fn sanitize_error_body_truncates_overlong_input_with_ellipsis() {
-        let raw = "a".repeat(ERROR_BODY_MAX_BYTES + 100);
-        let sanitized = sanitize_error_body(&raw);
-        let expected_prefix = "a".repeat(ERROR_BODY_MAX_BYTES);
-        let expected = format!("{expected_prefix}…");
-        assert_eq!(sanitized, expected);
+    #[tokio::test]
+    async fn refuses_a_query_that_exceeds_the_context_length_without_embedding_its_beginning() {
+        let endpoint = Arc::new(TestEndpoint::new(2, 5));
+        let model = prepared(endpoint.clone()).await.unwrap();
+
+        let result = model.embed_query("abcdefgh").await;
+
+        assert!(matches!(
+            result,
+            Err(EmbeddingError::QueryExceedsContextLength)
+        ));
+        assert!(
+            endpoint
+                .requests()
+                .iter()
+                .all(|request| !request.truncate || request.inputs == [DIMENSION_PROBE])
+        );
     }
 
-    #[test]
-    fn sanitize_error_body_truncate_does_not_split_a_multibyte_char() {
-        // Pad with `ERROR_BODY_MAX_BYTES - 2` ASCII bytes so the next
-        // input character is a 3-byte UTF-8 codepoint that would push
-        // the running byte length to `ERROR_BODY_MAX_BYTES + 1`. The
-        // truncate guard must refuse to splice the partial codepoint
-        // and emit the ellipsis instead, so the result is the ASCII
-        // prefix followed by `…` — never a malformed UTF-8 prefix.
-        let prefix_len = ERROR_BODY_MAX_BYTES - 2;
-        let raw = format!("{}中trailing", "a".repeat(prefix_len));
-        let sanitized = sanitize_error_body(&raw);
-        let expected = format!("{}…", "a".repeat(prefix_len));
-        assert_eq!(sanitized, expected);
-    }
+    #[tokio::test]
+    async fn reports_why_ollama_cannot_be_used_when_embedding() {
+        let endpoint = Arc::new(TestEndpoint::new(2, 5));
+        let model = prepared(endpoint.clone()).await.unwrap();
+        let unavailable = Arc::new(TestEndpoint {
+            unavailable: true,
+            ..TestEndpoint::new(2, 5)
+        });
+        let model_after_ollama_stopped = OllamaModel {
+            endpoint: unavailable,
+            dimension: model.dimension(),
+        };
 
-    #[test]
-    fn embed_response_deserializes_batched_embeddings() {
-        let json = r#"{"model":"nomic-embed-text","embeddings":[[0.1,0.2],[0.3,0.4]]}"#;
-        let parsed: EmbedResponse = serde_json::from_str(json).expect("valid response");
-        assert_eq!(parsed.embeddings, vec![vec![0.1, 0.2], vec![0.3, 0.4]]);
-    }
-
-    #[test]
-    fn embed_request_serializes_model_and_input_list() {
-        let inputs = vec!["a".to_string(), "b".to_string()];
-        let json = serde_json::to_string(&EmbedRequest {
-            model: "nomic-embed-text",
-            input: &inputs,
-        })
-        .expect("serialize");
-        assert_eq!(json, r#"{"model":"nomic-embed-text","input":["a","b"]}"#);
-    }
-
-    // End-to-end smoke against a live server. Not run by `just check` / CI:
-    //   ollama serve && ollama pull nomic-embed-text
-    //   cargo test --lib ollama -- --ignored
-    #[tokio::test(flavor = "multi_thread")]
-    #[ignore = "requires a running Ollama server with nomic-embed-text pulled"]
-    async fn smoke_construct_and_embed_against_live_ollama() {
-        let embedder = OllamaEmbedder::new("ollama:nomic-embed-text", "http://127.0.0.1:11434")
+        let chunks = model_after_ollama_stopped
+            .embed_chunks(&["a"])
             .await
-            .expect("construct against live ollama");
-        assert!(embedder.dim() > 0, "probed dim should be positive");
+            .unwrap_err();
+        let query = model_after_ollama_stopped
+            .embed_query("a")
+            .await
+            .unwrap_err();
 
-        let queries = embedder.embed_queries(&["hello"]).expect("embed query");
-        assert_eq!(queries.len(), 1);
-        assert_eq!(queries[0].len(), embedder.dim());
+        for error in [chunks, query] {
+            assert!(matches!(error, EmbeddingError::ModelUnavailable { .. }));
+            assert_eq!(error.source().unwrap().to_string(), "Ollama is not running");
+        }
+    }
 
-        let passages = embedder
-            .embed_passages(&["first doc", "second doc"])
-            .expect("embed passages");
-        assert_eq!(passages.len(), 2);
-        assert_eq!(passages[0].len(), embedder.dim());
+    /// Answers the requests with the planned answers, in order, whatever the
+    /// inputs.
+    struct PlannedEndpoint {
+        answers: Mutex<Vec<Result<Vec<EmbeddingVector>, EmbedFailure>>>,
+    }
+
+    impl PlannedEndpoint {
+        fn new(mut answers: Vec<Result<Vec<EmbeddingVector>, EmbedFailure>>) -> Arc<Self> {
+            answers.reverse();
+            Arc::new(Self {
+                answers: Mutex::new(answers),
+            })
+        }
+    }
+
+    #[async_trait]
+    impl EmbedEndpoint for PlannedEndpoint {
+        async fn embed(
+            &self,
+            _inputs: &[&str],
+            _truncate: bool,
+        ) -> Result<Vec<EmbeddingVector>, EmbedFailure> {
+            self.answers.lock().unwrap().pop().unwrap()
+        }
+    }
+
+    fn assert_unavailable_because(error: EmbeddingError, reason: &str) {
+        assert!(matches!(error, EmbeddingError::ModelUnavailable { .. }));
+        assert_eq!(error.source().unwrap().to_string(), reason);
+    }
+
+    #[tokio::test]
+    async fn reports_an_answer_without_exactly_one_vector_for_one_input() {
+        for vectors in [vec![], vec![vec![1.0, 2.0], vec![3.0, 4.0]]] {
+            let reason = format!(
+                "Ollama returned {} embedding vectors for one input",
+                vectors.len()
+            );
+            let endpoint = PlannedEndpoint::new(vec![
+                Ok(vectors.clone()),
+                Ok(vectors.clone()),
+                Err(EmbedFailure::ExceedsContextLength),
+                Ok(vectors.clone()),
+            ]);
+            let preparation = OllamaPreparation::new(Box::new({
+                let endpoint = endpoint.clone();
+                move || Ok(endpoint.clone())
+            }));
+            let model = OllamaModel {
+                endpoint,
+                dimension: 2,
+            };
+
+            let probe = preparation.prepare().await.err().unwrap();
+            let query = model.embed_query("q").await.unwrap_err();
+            let one_chunk = model.embed_chunks(&["a"]).await.unwrap_err();
+
+            assert_unavailable_because(probe, &reason);
+            assert_unavailable_because(query, &reason);
+            assert_unavailable_because(one_chunk, &reason);
+        }
+    }
+
+    #[tokio::test]
+    async fn reports_a_probe_answer_with_an_empty_vector() {
+        let endpoint = PlannedEndpoint::new(vec![Ok(vec![vec![]])]);
+        let preparation = OllamaPreparation::new(Box::new(move || Ok(endpoint.clone())));
+
+        let error = preparation.prepare().await.err().unwrap();
+
+        assert_unavailable_because(error, "Ollama returned an embedding vector with no values");
     }
 }
