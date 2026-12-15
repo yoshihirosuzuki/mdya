@@ -102,7 +102,10 @@ Among the entries that become documents, the following are counted as unreadable
 
 - Entries whose size after extraction exceeds 256 MiB (1 MiB is 1,048,576 bytes). Reading stops at the point where the size exceeds it.
 - In a zip, entries compressed with a method other than no compression and deflate, and entries that are encrypted.
+- In a zip, entries whose size after extraction or check value (CRC-32) does not match the value in the list of entries (central directory).
+- Sparse files in a tar that cannot be rebuilt into the original file because the record of where the left-out parts are cannot be used (it is damaged, has too many parts, and so on).
 - Entries whose name cannot be read as UTF-8. They have no key, so there is no earlier document version either.
+- Entries not read yet when the archive's last modified time or size changes while its documents are being read. Updating again reads them.
 
 ### When the whole archive cannot be read
 
