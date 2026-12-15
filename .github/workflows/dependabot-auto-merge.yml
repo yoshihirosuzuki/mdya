@@ -9,8 +9,20 @@
 # pull request, so a grouped pull request with one major update among minor
 # ones counts as major.
 #
-# The update type and the decision are printed in the run log, on major
-# updates too.
+# Updates of the crates that `Cargo.toml` holds at a version on purpose are
+# left for a maintainer as well, because passing CI does not show that the
+# reason for holding them is gone:
+#
+# - `lancedb`, the `lance-*` crates, and the `lindera` crates: every update.
+# - `reqwest`: every update but a patch one that comes alone in its pull
+#   request. It is held at 0.12, and `update-type` calls a move from 0.12 to
+#   0.13 minor.
+#
+# The comments on these crates in `Cargo.toml` say why. When one of those
+# reasons goes away, or another crate is held, change the `decide` step too.
+#
+# The update type and the decision are printed in the run log, also when
+# auto-merge stays off.
 #
 # Workflows that Dependabot triggers get a read-only `GITHUB_TOKEN` unless the
 # workflow raises it with `permissions`; the job below raises it to what
@@ -61,14 +73,32 @@ jobs:
         run: |
           echo "Dependencies: $DEPENDENCY_NAMES"
           echo "Update type: ${UPDATE_TYPE:-(none)}"
+          off_reason=
           case "$UPDATE_TYPE" in
-            version-update:semver-patch | version-update:semver-minor)
-              echo "Auto-merge: on"
-              echo "enable=true" >> "$GITHUB_OUTPUT" ;;
-            *)
-              echo "Auto-merge: off; only patch and minor updates are merged automatically"
-              echo "enable=false" >> "$GITHUB_OUTPUT" ;;
+            version-update:semver-patch | version-update:semver-minor) ;;
+            *) off_reason="only patch and minor updates are merged automatically" ;;
           esac
+          # fetch-metadata separates the names with ", ".
+          IFS=', ' read -r -a names <<< "$DEPENDENCY_NAMES"
+          for name in "${names[@]}"; do
+            case "$name" in
+              lance* | lindera* | reqwest)
+                off_reason="a maintainer decides on this update of $name; see its comment in Cargo.toml" ;;
+            esac
+          done
+          # Only when reqwest is updated alone: `update-type` leaves out a
+          # dependency whose own type it cannot read, so next to other updates
+          # a patch may not be what reqwest gets.
+          if [ "$DEPENDENCY_NAMES $UPDATE_TYPE" = "reqwest version-update:semver-patch" ]; then
+            off_reason=
+          fi
+          if [ -n "$off_reason" ]; then
+            echo "Auto-merge: off; $off_reason"
+            echo "enable=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Auto-merge: on"
+            echo "enable=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Turn on auto-merge with a merge commit
         if: steps.decide.outputs.enable == 'true'
