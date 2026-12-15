@@ -93,7 +93,7 @@ Downloading the embedding models that run on your computer, and communicating wi
 
 mdya monitors its own memory usage (the amount of resident memory), and stops immediately when it goes over the memory limit (`resources.memory_limit_mb`, 8192 MB by default). This is to keep your computer from freezing. Because processes other than mdya also use the computer's memory, mdya does not guarantee that the computer as a whole will not freeze.
 
-The parallelism (`resources.embedding_parallelism`, 8 by default) is the number of documents processed at the same time when making embeddings. The higher the parallelism, the more memory mdya uses.
+The parallelism (`resources.embedding_parallelism`, 8 by default) is the number of documents processed at the same time when making embeddings. The higher the parallelism, the more memory mdya uses. The parallelism is not the number of CPU cores used. An embedding model that runs on your computer can use several CPU cores even for the computation of a single document.
 
 ### A measured example
 
