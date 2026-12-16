@@ -1,10 +1,32 @@
 # Steps that cargo-dist puts before `dist build` in each build job of
-# `release.yml` (`github-build-setup` in `dist-workspace.toml`). They write
-# target/THIRD-PARTY-LICENSES.txt, which `include` in `dist-workspace.toml`
-# puts into every archive. After changing this file, run `dist generate`.
+# `release.yml` (`github-build-setup` in `dist-workspace.toml`). They install
+# protoc on the Intel macOS runner, and write target/THIRD-PARTY-LICENSES.txt,
+# which `include` in `dist-workspace.toml` puts into every archive. After
+# changing this file, run `dist generate`.
 #
-# To build the archives locally with `dist build`, run the commands of these
+# To build the archives locally with `dist build`, install protoc and run the
+# commands of the `Install cargo-about` and `Generate third-party licenses`
 # steps first.
+
+# On the other runners, dist installs protoc from `[dist.dependencies]` in
+# `dist-workspace.toml`. This step is the same as the step of the same name in
+# `verify.yml` and `cross-platform-smoke.yml`, whose comments say why Intel
+# macOS does not use Homebrew. Dependabot does not update the version and the
+# SHA-256; bump them by hand, in all three files.
+- name: Install protoc (macOS x86_64)
+  if: runner.os == 'macOS' && runner.arch == 'X64'
+  shell: bash
+  env:
+    PROTOC_VERSION: '36.2'
+    PROTOC_SHA256: 228cc7add4616cc14ca5e80dee83209d44449a7aee95a914ae748fa374efb078
+  run: |
+    zip="$RUNNER_TEMP/protoc.zip"
+    curl --proto '=https' --tlsv1.2 -LsSf -o "$zip" \
+      "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-osx-x86_64.zip"
+    echo "${PROTOC_SHA256}  ${zip}" | shasum -a 256 -c -
+    unzip -q "$zip" -d "$RUNNER_TEMP/protoc"
+    echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
+    "$RUNNER_TEMP/protoc/bin/protoc" --version
 - name: Install cargo-about
   run: cargo install cargo-about --version 0.9.3 --locked --features cli
 # cargo-about does not create the directory of its output file, and no step

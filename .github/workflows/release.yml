@@ -126,6 +126,20 @@ jobs:
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
             echo "$HOME/.cargo/bin" >> $GITHUB_PATH
           fi
+      - name: "Install protoc (macOS x86_64)"
+        if: "runner.os == 'macOS' && runner.arch == 'X64'"
+        run: |
+          zip="$RUNNER_TEMP/protoc.zip"
+          curl --proto '=https' --tlsv1.2 -LsSf -o "$zip" \
+            "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-osx-x86_64.zip"
+          echo "${PROTOC_SHA256}  ${zip}" | shasum -a 256 -c -
+          unzip -q "$zip" -d "$RUNNER_TEMP/protoc"
+          echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/protoc/bin/protoc" --version
+        shell: "bash"
+        env:
+          "PROTOC_SHA256": "228cc7add4616cc14ca5e80dee83209d44449a7aee95a914ae748fa374efb078"
+          "PROTOC_VERSION": "36.2"
       - name: "Install cargo-about"
         run: "cargo install cargo-about --version 0.9.3 --locked --features cli"
       - name: "Generate third-party licenses"
