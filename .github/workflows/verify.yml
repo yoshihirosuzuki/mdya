@@ -69,7 +69,8 @@ jobs:
       # Install the official protoc release zip instead, pinned by version and
       # SHA-256. The version is 36.2 because that was the version of Homebrew's
       # protobuf formula, which the arm64 step installs, when this step was
-      # added. Dependabot does not update these two values; bump them by hand.
+      # added. Dependabot does not update these two values; bump them by hand,
+      # here, in `cross-platform-smoke.yml` and in `.github/build-setup.yml`.
       # The whole zip is unpacked so that protoc finds the well-known `.proto`
       # files in the `include/` directory next to `bin/`.
       - name: Install protoc (macOS x86_64)
