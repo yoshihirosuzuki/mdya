@@ -21,10 +21,9 @@ install-updater = false
 # names the reusable workflow .github/workflows/publish-crates-io.yml, which
 # publishes via crates.io Trusted Publishing (OIDC, no stored token).
 publish-jobs = ["./publish-crates-io"]
-# Do not run release CI on pull requests; release.yml is tag-triggered only.
-# PR-time build/test gates are handled by .github/workflows/verify.yml
-# (workflow_dispatch).
-pr-run-mode = "skip"
+# TRIAL ONLY, NOT FOR MERGE: run the plan and build jobs of release.yml on this
+# pull request. The host, publish and announce jobs do not run on pull requests.
+pr-run-mode = "upload"
 # Build the publishable packages individually with `cargo build -p mdya`
 # instead of `cargo build --workspace`. The workspace has only the `mdya`
 # package, so the two build the same package.
@@ -49,6 +48,7 @@ github-build-setup = "../build-setup.yml"
 "actions/checkout" = "v7.0.1"
 "actions/upload-artifact" = "v7.0.2"
 "actions/download-artifact" = "v8.0.2"
+"swatinem/rust-cache" = "v2.9.3"
 
 # Runners that replace dist's defaults. dist 0.32.0 builds aarch64-apple-darwin
 # on `macos-14`, and GitHub retired the macOS 14 runner images on 2026-11-02.
