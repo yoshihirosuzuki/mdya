@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
 ### Added
 
 - The release archives now contain `NOTICE` and `THIRD-PARTY-LICENSES.txt`. `THIRD-PARTY-LICENSES.txt` lists the Rust crates that mdya's binaries are built from and gives the license text each crate is used under, with the crate's crates.io page, and its authors and repository when the crate lists them. The release workflow generates it with cargo-about, from `about.toml` and `about.hbs`. `NOTICE` adds the notices that this file does not carry: the NOTICE files that crates ship, the copyright notices that the generated license texts leave as placeholders, the notices of code and data from other projects that crates include, and the copyright lines in crates' own source files that the generated license texts do not carry.
@@ -236,7 +238,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MCP server (`mdya mcp`) exposing `search_fts`, `search_vector`, and `search_hybrid` over stdio and streamable HTTP.
 - Prebuilt binaries and `curl | sh` / `irm | iex` installers for macOS (Apple Silicon, Intel), Linux (x86_64, aarch64), and Windows (x86_64).
 
-[Unreleased]: https://github.com/yoshihirosuzuki/mdya/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/yoshihirosuzuki/mdya/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/yoshihirosuzuki/mdya/releases/tag/v0.5.0
 [0.4.3]: https://github.com/yoshihirosuzuki/mdya/releases/tag/v0.4.3
 [0.4.2]: https://github.com/yoshihirosuzuki/mdya/releases/tag/v0.4.2
 [0.4.1]: https://github.com/yoshihirosuzuki/mdya/releases/tag/v0.4.1
