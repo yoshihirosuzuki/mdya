@@ -53,8 +53,10 @@ pub(super) struct ModelSpec {
     /// (`real_model_tests::measure_chunks_per_call`, on an Apple M4 with 10
     /// cores).
     /// The memory of a call grows with its chunks, and several calls run at
-    /// once, so a larger number would add memory while saving at most 5% of
-    /// the time per chunk.
+    /// once, so for the measured models a larger number would add memory
+    /// while saving at most 5% of the time per chunk.
+    /// A model that was not measured uses the same number of chunks per call
+    /// as the measured ones, and its comment says so.
     pub(super) max_chunks_per_call: NonZeroUsize,
 }
 

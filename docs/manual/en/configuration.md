@@ -110,6 +110,14 @@ This is one example measured with the default values (parallelism 8, memory limi
 | Ingestion (`mdya update --all`) | 1172.5–1210.9 MB |
 | Rebuilding the embeddings (`mdya embedding rebuild --force`) | 1092.2–1165.3 MB |
 
+The multilingual models use more memory and take longer than the default model. The table below was measured on the same computer, with the default values. The documents were the English and Japanese files of this manual (12 Markdown files, 398 chunks). The embeddings were rebuilt after changing `embedding.model` from the default model. Other programs were running at the same time, so the times are rough.
+
+| Embedding model | Ingestion: time, peak memory usage | Rebuilding the embeddings: time, peak memory usage |
+|---|---|---|
+| `cl-nagoya/ruri-v3-30m` | about 7 seconds, about 1.1 GB | |
+| `intfloat/multilingual-e5-small` | about 17 seconds, about 2.6 GB | about 20 seconds, about 2.5 GB |
+| `Snowflake/snowflake-arctic-embed-l-v2.0` | about 2.7 minutes, about 4.5 GB | about 3 minutes, about 5.1 GB |
+
 ### When memory goes over the limit
 
 mdya stops with exit code 137 and writes the following to stderr (an example with the memory limit set to 50 MB).
