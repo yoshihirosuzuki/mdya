@@ -49,3 +49,9 @@ updates:
     # release-workflow-check gate until a commit on it sets the bumped version
     # there. Leave `[dependabot skip]` out of that commit message: it lets
     # Dependabot force-push over the commit.
+
+  # Bumps `channel` in `rust-toolchain.toml`.
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: weekly
