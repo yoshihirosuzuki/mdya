@@ -582,6 +582,19 @@ mod tests {
     }
 
     #[test]
+    fn the_full_text_search_tokenizer_setting_accepts_ipadic_and_ngram() {
+        assert_accepts(SettingName::FtsTokenizer, &["ipadic", "ngram"]);
+    }
+
+    #[test]
+    fn the_full_text_search_tokenizer_setting_rejects_any_other_name() {
+        assert_rejects(
+            SettingName::FtsTokenizer,
+            &["", "Ngram", " ngram", "ngram ", "jieba"],
+        );
+    }
+
+    #[test]
     fn the_ollama_endpoint_setting_accepts_an_http_or_https_url() {
         assert_accepts(
             SettingName::EmbeddingOllamaEndpoint,

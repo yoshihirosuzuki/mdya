@@ -187,7 +187,7 @@ pub(crate) fn human_message(message: &Message) -> String {
         }
         Message::IndexMaintained => "Maintained the index.\n".to_owned(),
         Message::FtsIndexDiffers(indexed) => format!(
-            "The full-text search index was made with another tokenizer ({}).\nUntil you run mdya fts rebuild, full-text search cuts text and queries into words with it.\n",
+            "The full-text search index was made with another tokenizer ({}).\nUntil you run mdya fts rebuild, full-text search splits text and queries into words with it.\n",
             indexed.as_str()
         ),
         Message::FtsIndexUnknown { cause } => format!(

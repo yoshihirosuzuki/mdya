@@ -308,6 +308,19 @@ mod tests {
     }
 
     #[test]
+    fn parse_rejects_anything_but_a_tokenizer_name_for_the_tokenizer_setting() {
+        for value in [
+            json!("Ngram"),
+            json!("jieba"),
+            json!(""),
+            json!(1),
+            json!(null),
+        ] {
+            assert_invalid_value(SettingName::FtsTokenizer, value);
+        }
+    }
+
+    #[test]
     fn parse_rejects_anything_but_a_json_boolean_for_the_version_setting() {
         for value in [json!("true"), json!(1), json!(null), json!([true])] {
             assert_invalid_value(SettingName::McpShowVersion, value);

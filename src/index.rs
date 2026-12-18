@@ -3474,7 +3474,7 @@ impl Store {
     /// the chunk table's new index before it switches the document table, and
     /// drops the chunk table's old one only after, so the pair pinned again
     /// has one tokenizer. If it still has two after [`MAX_REPINS`], a read
-    /// error is returned rather than a search that cuts the query two ways.
+    /// error is returned rather than a search that splits the query two ways.
     async fn pinned_tables(&self) -> Result<Option<QueryTables>, IndexError> {
         let mut repins = 0;
         loop {

@@ -273,7 +273,7 @@ mdya search <クエリ> [--mode <fts|vector|hybrid>] [-c, --collection <collecti
 
 全文検索は、文章とクエリを、全文検索の索引を作った語の切り方で語に切ります ([設定の「全文検索の語の切り方」](configuration.md#全文検索の語の切り方))。その語の切り方は、`mdya status` で見られます。
 
-- `ngram` では、文章の中の、続いた 2 文字と 3 文字の並びを語にします。
+- `ngram` では、文章の中の、続いた 2 文字と 3 文字の並びを語にします。1 文字のクエリには語がないので、何もヒットしません。
 - `ipadic` では、文章を、日本語の辞書 (IPADIC) で語に切ります。カタカナの複合語は、辞書にある語だけでできていれば、その語に分けます (「モデルキャッシュ」は「モデル」と「キャッシュ」)。英字と数字が混ざる並びは、英字と数字の切り替わりで分けます (`u32` は `u` と `32`)。英字の語の中の記号も語になります (`C++` の `++`)。
 - どちらの語の切り方でも、半角と全角のカナや英数字、丸付きの数字などは、同じ文字として扱い、大文字と小文字、アクセント記号の有無は区別しません。
 - `ipadic` では、英語の語形の違い (`run` と `running`) は区別しません。日本語の活用の違い (「走る」と「走った」) は区別します。
@@ -455,7 +455,7 @@ Until you run mdya embedding rebuild, vector search finds nothing, and update an
 $ mdya config set fts.tokenizer ngram
 Changed fts.tokenizer from ipadic to ngram.
 The full-text search index was made with another tokenizer (ipadic).
-Until you run mdya fts rebuild, full-text search cuts text and queries into words with it.
+Until you run mdya fts rebuild, full-text search splits text and queries into words with it.
 ```
 
 動いている MCP のサーバーには、サーバーを始め直したときに効きます。

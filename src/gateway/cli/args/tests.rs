@@ -73,8 +73,8 @@ Commands:
   status      Show the state of the index
   config      Show and change the settings
   embedding   Rebuild the embeddings
-  optimize    Maintain the index
   fts         Rebuild the full-text search index
+  optimize    Maintain the index
   mcp         Start the MCP server
 
 Options:
@@ -793,7 +793,7 @@ fn embedding_rebuild_and_optimize_are_read() {
 
 #[test]
 fn each_operation_is_named_by_its_commands_without_the_values() {
-    let cases: [(&[&str], &str); 16] = [
+    let cases: [(&[&str], &str); 17] = [
         (
             &["collection", "add", "memo", "--type", "raw"],
             "mdya collection add",
@@ -821,6 +821,7 @@ fn each_operation_is_named_by_its_commands_without_the_values() {
         ),
         (&["config", "reset", "embedding.model"], "mdya config reset"),
         (&["embedding", "rebuild"], "mdya embedding rebuild"),
+        (&["fts", "rebuild"], "mdya fts rebuild"),
         (&["optimize"], "mdya optimize"),
     ];
 

@@ -43,7 +43,7 @@ pub struct EmbeddingModel {
 
 pub type EmbeddingVector = Vec<f32>;
 
-/// How full-text search cuts text and queries into words.
+/// How full-text search splits text and queries into words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FtsTokenizer {
     /// Morphological analysis with the IPADIC Japanese dictionary.

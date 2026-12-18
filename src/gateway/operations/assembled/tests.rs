@@ -19,7 +19,7 @@ use crate::gateway::write_lock::WriteLockError;
 use crate::gateway::write_lock::test_double::{LockState, TestWriteLock};
 use crate::index::test_double::{IndexCall, TestIndex};
 use crate::index::{
-    DimensionCheck, DimensionResult, IndexError, IndexStatus, ModelStatus, StatusScope,
+    DimensionCheck, DimensionResult, FtsRebuild, IndexError, IndexStatus, ModelStatus, StatusScope,
 };
 use crate::ingest::{
     Ingest, IngestError, PutInstruction, UpdateInstruction, UpdateReport, UpdateStopped,
@@ -2937,6 +2937,7 @@ fn config_changing(before: serde_json::Value, after: serde_json::Value) -> TestC
         };
         let name = match name.as_str() {
             "embedding.model" => SettingName::EmbeddingModel,
+            "fts.tokenizer" => SettingName::FtsTokenizer,
             _ => SettingName::GetCliLimitBytes,
         };
         Ok(SettingChange {
@@ -3111,6 +3112,128 @@ async fn a_status_that_cannot_be_read_after_changing_the_model_is_returned_witho
         Some(Err(IndexError::RebuildIncomplete))
     ));
     assert_eq!(logs, []);
+}
+
+/// Doubles whose config changes the tokenizer to `ngram`, and whose index
+/// answers `indexed` for the tokenizer of its full-text search index.
+fn changing_the_tokenizer_with_the_index_at(
+    indexed: impl Fn() -> Result<Option<FtsTokenizer>, IndexError> + Send + Sync + 'static,
+) -> Doubles {
+    let config = config_changing(serde_json::json!("ipadic"), serde_json::json!("ngram"));
+    let config = config.on_current(|| {
+        Ok(Settings {
+            fts_tokenizer: FtsTokenizer::Ngram,
+            ..TestConfig::default_settings()
+        })
+    });
+    Doubles::new()
+        .config(config)
+        .index(TestIndex::new().on_fts_tokenizer(indexed))
+}
+
+#[tokio::test]
+async fn changing_the_tokenizer_answers_the_other_tokenizer_the_index_was_made_with() {
+    let doubles = changing_the_tokenizer_with_the_index_at(|| Ok(Some(FtsTokenizer::Ipadic)));
+
+    let outcome = doubles
+        .operations()
+        .change_setting(set("fts.tokenizer", "ngram"))
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        outcome.fts_index_differs,
+        Some(Ok(Some(FtsTokenizer::Ipadic)))
+    ));
+    assert!(outcome.index_status.is_none());
+    assert_eq!(doubles.index.calls(), [IndexCall::FtsTokenizer]);
+}
+
+#[tokio::test]
+async fn changing_the_tokenizer_to_the_one_of_the_index_or_without_documents_answers_none() {
+    for indexed in [Some(FtsTokenizer::Ngram), None] {
+        let doubles = changing_the_tokenizer_with_the_index_at(move || Ok(indexed));
+
+        let outcome = doubles
+            .operations()
+            .change_setting(set("fts.tokenizer", "ngram"))
+            .await
+            .unwrap();
+
+        assert!(
+            matches!(outcome.fts_index_differs, Some(Ok(None))),
+            "{indexed:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn changing_the_tokenizer_keeps_the_change_when_the_index_cannot_be_read() {
+    let doubles = changing_the_tokenizer_with_the_index_at(|| Err(IndexError::RebuildIncomplete));
+
+    let outcome = doubles
+        .operations()
+        .change_setting(set("fts.tokenizer", "ngram"))
+        .await
+        .unwrap();
+
+    assert_eq!(outcome.change.name, SettingName::FtsTokenizer);
+    assert!(matches!(
+        outcome.fts_index_differs,
+        Some(Err(IndexError::RebuildIncomplete))
+    ));
+    assert_eq!(outcome.anomalies(), [OutcomeAnomaly::StatusUnreadable]);
+}
+
+#[tokio::test]
+async fn rebuilding_the_full_text_search_index_takes_the_write_lock_and_answers_the_index() {
+    let lock = Arc::new(TestWriteLock::new());
+    let doubles = Doubles::new()
+        .index(TestIndex::new().on_rebuild_fts(|| Ok(FtsRebuild::AlreadyConfigured)))
+        .write_lock(Arc::clone(&lock));
+
+    let rebuilt = doubles.operations().rebuild_fts().await.unwrap();
+
+    assert_eq!(rebuilt, FtsRebuild::AlreadyConfigured);
+    assert_eq!(doubles.index.calls(), [IndexCall::RebuildFts]);
+    assert_eq!(
+        lock.state(),
+        LockState {
+            acquired: 1,
+            held: false
+        }
+    );
+}
+
+#[tokio::test]
+async fn rebuilding_the_full_text_search_index_while_another_write_is_in_progress_does_nothing() {
+    let doubles = Doubles::new().write_lock(Arc::new(
+        TestWriteLock::new().on_try_acquire(|| Err(WriteLockError::InProgress)),
+    ));
+
+    let error = doubles.operations().rebuild_fts().await.unwrap_err();
+
+    assert!(matches!(
+        error,
+        OperationError::WriteLock(WriteLockError::InProgress)
+    ));
+    assert_eq!(doubles.index.calls(), []);
+}
+
+#[tokio::test]
+async fn a_failed_rebuild_of_the_full_text_search_index_returns_the_index_error() {
+    let doubles = Doubles::new()
+        .index(TestIndex::new().on_rebuild_fts(|| Err(IndexError::RebuildIncomplete)));
+
+    let error = doubles.operations().rebuild_fts().await.unwrap_err();
+
+    assert!(matches!(
+        error,
+        OperationError::Index {
+            source: IndexError::RebuildIncomplete,
+            ..
+        }
+    ));
 }
 
 #[tokio::test]

@@ -123,6 +123,20 @@ async fn ngram_full_text_search_finds_runs_of_characters_in_any_of_their_forms()
 }
 
 #[tokio::test]
+async fn hybrid_search_reads_the_rows_of_ngram_tables() {
+    let tables = TestTables::searchable_with_ngram(&[
+        document("zh", &["向量检索把文本转换成向量"]),
+        document("other", &["番茄炒蛋"]),
+    ])
+    .await;
+
+    let result = search(&tables, request("检索", Hybrid, Document)).await;
+
+    assert_eq!(keys(&result)[0], "zh");
+    assert_eq!(result.hits[0].snippet, "向量检索把文本转换成向量");
+}
+
+#[tokio::test]
 async fn full_text_search_finds_a_document_with_any_of_the_words() {
     let tables = TestTables::searchable(&[
         document("first", &["alpha"]),

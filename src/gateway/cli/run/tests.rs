@@ -14,12 +14,13 @@ use serde_json::json;
 use crate::collection::{CollectionChange, CollectionInfo};
 use crate::config::{self, SettingChange};
 use crate::embedding::EmbeddingError;
-use crate::index::{DimensionResult, IndexError, IndexStatus, ModelStatus};
+use crate::index::{DimensionResult, FtsRebuild, IndexError, IndexStatus, ModelStatus};
 use crate::ingest::{IngestError, UpdateReport};
 use crate::path::MakePathAbsoluteError;
 use crate::query::{ChunkRangeRequest, SearchMode, SearchUnit};
 use crate::types::{
-    CollectionName, CollectionType, DocumentOutcome, EmbeddingModel, Key, TypeAttributes,
+    CollectionName, CollectionType, DocumentOutcome, EmbeddingModel, FtsTokenizer, Key,
+    TypeAttributes,
 };
 
 use super::super::super::error_report::test_double::{ReportCall, TestErrorReport};
@@ -717,6 +718,84 @@ async fn change_setting(outcome: fn() -> SettingChangeOutcome) -> Ran {
         TestOperations::new().on_change_setting(move |_| Ok(outcome())),
     )
     .await
+}
+
+fn tokenizer_outcome(
+    fts_index_differs: Result<Option<FtsTokenizer>, IndexError>,
+) -> SettingChangeOutcome {
+    SettingChangeOutcome {
+        change: SettingChange {
+            name: config::check_setting("fts.tokenizer", None).unwrap(),
+            before: json!("ipadic"),
+            after: json!("ngram"),
+        },
+        index_status: None,
+        fts_index_differs: Some(fts_index_differs),
+    }
+}
+
+#[tokio::test]
+async fn a_new_tokenizer_that_the_index_was_not_made_with_is_told() {
+    let ran = change_setting(|| tokenizer_outcome(Ok(Some(FtsTokenizer::Ipadic)))).await;
+
+    assert_eq!(ran.code, 0);
+    assert_eq!(
+        ran.stderr(),
+        "Changed fts.tokenizer from ipadic to ngram.\nThe full-text search index was made with another tokenizer (ipadic).\nUntil you run mdya fts rebuild, full-text search splits text and queries into words with it.\n"
+    );
+}
+
+#[tokio::test]
+async fn a_new_tokenizer_that_the_index_was_made_with_needs_nothing_more() {
+    let ran = change_setting(|| tokenizer_outcome(Ok(None))).await;
+
+    assert_eq!(ran.code, 0);
+    assert_eq!(
+        ran.stderr(),
+        "Changed fts.tokenizer from ipadic to ngram.\n"
+    );
+}
+
+#[tokio::test]
+async fn a_new_tokenizer_whose_index_cannot_be_read_is_told_with_exit_code_1() {
+    let ran = change_setting(|| tokenizer_outcome(Err(IndexError::RebuildIncomplete))).await;
+
+    assert_eq!(ran.code, 1);
+    let stderr = ran.stderr();
+    assert!(
+        stderr.starts_with("Changed fts.tokenizer from ipadic to ngram.\nWhich tokenizer the full-text search index was made with is not known: the index status could not be read.\n  cause: "),
+        "{stderr}"
+    );
+}
+
+async fn rebuild_fts(answer: FtsRebuild) -> Ran {
+    run(
+        Operation::RebuildFts,
+        TestOperations::new().on_rebuild_fts(move |_| Ok(answer)),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_rebuild_of_the_full_text_search_index_tells_what_it_did_with_progress() {
+    let ran = rebuild_fts(FtsRebuild::Rebuilt).await;
+    assert_eq!(ran.code, 0);
+    assert_eq!(
+        ran.stderr(),
+        "Rebuilt the full-text search index with the configured tokenizer.\n"
+    );
+    assert_eq!(
+        ran.console.events()[0],
+        ConsoleEvent::ProgressStarted(ProgressKind::RebuildFts)
+    );
+    assert_eq!(
+        rebuild_fts(FtsRebuild::AlreadyConfigured).await.stderr(),
+        "Nothing was rebuilt: the full-text search index was already made with the configured tokenizer.\n"
+    );
+    assert_eq!(
+        rebuild_fts(FtsRebuild::NoDocuments).await.stderr(),
+        "Nothing was rebuilt: the index has no documents.\n"
+    );
 }
 
 #[tokio::test]

@@ -273,7 +273,7 @@ The meaning of the score differs by search mode, so do not compare scores from d
 
 Full-text search splits text and queries into words with the tokenizer the full-text search index was made with ([Settings: Full-text search tokenizer](configuration.md#full-text-search-tokenizer)). `mdya status` shows that tokenizer.
 
-- With `ngram`, the words are the runs of 2 and 3 characters in a row in the text.
+- With `ngram`, the words are the runs of 2 and 3 characters in a row in the text. A query of one character has no words, so there are no hits.
 - With `ipadic`, text is split into words with a Japanese dictionary (IPADIC). A katakana compound word is split into its words if it is made only of words in the dictionary ("モデルキャッシュ" becomes "モデル" and "キャッシュ"). A run of mixed letters and digits is split where it switches between letters and digits (`u32` becomes `u` and `32`). Symbols inside a word of letters also become words (the `++` of `C++`).
 - With either tokenizer, half-width and full-width forms of kana, letters, and digits, circled numbers, and the like are treated as the same characters, and upper and lower case and the presence or absence of accent marks are not distinguished.
 - With `ipadic`, differences in English word forms (`run` and `running`) are not distinguished. Differences in Japanese conjugation ("走る" and "走った") are distinguished.
@@ -455,7 +455,7 @@ When you change the full-text search tokenizer, mdya tells you if the full-text 
 $ mdya config set fts.tokenizer ngram
 Changed fts.tokenizer from ipadic to ngram.
 The full-text search index was made with another tokenizer (ipadic).
-Until you run mdya fts rebuild, full-text search cuts text and queries into words with it.
+Until you run mdya fts rebuild, full-text search splits text and queries into words with it.
 ```
 
 For an MCP server that is running, the change takes effect when the server is restarted.

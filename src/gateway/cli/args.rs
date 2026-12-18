@@ -555,10 +555,10 @@ enum Command {
     Config(ConfigCommand),
     #[command(subcommand, about = "Rebuild the embeddings")]
     Embedding(EmbeddingCommand),
-    #[command(about = "Maintain the index")]
-    Optimize,
     #[command(subcommand, about = "Rebuild the full-text search index")]
     Fts(FtsCommand),
+    #[command(about = "Maintain the index")]
+    Optimize,
     #[command(about = "Start the MCP server")]
     Mcp(McpArgs),
 }
