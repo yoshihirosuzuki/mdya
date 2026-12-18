@@ -681,6 +681,7 @@ fn setting_outcome(index_status: Option<Result<IndexStatus, IndexError>>) -> Set
             after: json!("new"),
         },
         index_status,
+        fts_index_differs: None,
     }
 }
 
@@ -1078,6 +1079,8 @@ fn status_output() -> StatusOutput {
         collection_count: SafeInteger::new(0),
         document_count: SafeInteger::new(0),
         chunk_count: SafeInteger::new(0),
+        configured_fts_tokenizer: "ipadic".to_owned(),
+        index_fts_tokenizer: None,
         warnings: Vec::new(),
     }
 }

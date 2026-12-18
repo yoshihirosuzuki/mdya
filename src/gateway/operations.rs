@@ -12,12 +12,13 @@ use serde::Serialize;
 use crate::collection::{CollectionChange, CollectionError, CollectionInfo, Collections};
 use crate::config::{Config, ConfigError, SettingChange, SettingName};
 use crate::embedding::{Embedding, EmbeddingSettings};
-use crate::index::{Index, IndexError, IndexStatus};
+use crate::index::{FtsRebuild, Index, IndexError, IndexStatus};
 use crate::ingest::{Ingest, IngestError, UpdateReport};
 use crate::path::MakePathAbsoluteError;
 use crate::query::{ChunkRangeRequest, Query, QueryError, SearchMode, SearchUnit};
 use crate::types::{
-    CollectionName, CollectionType, DirLookup, DocumentOutcome, Key, ProgressSink, TypeAttributes,
+    CollectionName, CollectionType, DirLookup, DocumentOutcome, FtsTokenizer, Key, ProgressSink,
+    TypeAttributes,
 };
 
 use super::write_lock::{WriteLock, WriteLockError};
@@ -66,6 +67,7 @@ pub(crate) trait Operations: Send + Sync {
         input: RebuildInput,
     ) -> Result<RebuildOutcome, OperationError>;
     async fn optimize(&self, input: OptimizeInput) -> Result<(), OperationError>;
+    async fn rebuild_fts(&self) -> Result<FtsRebuild, OperationError>;
 }
 
 /// The operation that shows mdya's version. It uses no component, so it is
@@ -105,6 +107,9 @@ pub(crate) struct OperationParts {
     /// How many documents to process at once (1 to 1024).
     pub(crate) parallelism: usize,
     pub(crate) write_lock: Arc<dyn WriteLock>,
+    /// The configured full-text search tokenizer, which `index` was created
+    /// with.
+    pub(crate) fts_tokenizer: FtsTokenizer,
 }
 
 /// The embedding model cache directory (`--model-cache-dir`) could not be
@@ -366,6 +371,11 @@ pub(crate) struct StatusOutput {
     pub(crate) collection_count: SafeInteger,
     pub(crate) document_count: SafeInteger,
     pub(crate) chunk_count: SafeInteger,
+    /// `ipadic` or `ngram`.
+    pub(crate) configured_fts_tokenizer: String,
+    /// What the full-text search index was made with; `None` when the index
+    /// has no documents.
+    pub(crate) index_fts_tokenizer: Option<String>,
     pub(crate) warnings: Vec<String>,
 }
 
@@ -475,6 +485,11 @@ pub(crate) struct SettingChangeOutcome {
     /// Only when the embedding model setting changed: the index status
     /// against the new model, or why it could not be read.
     pub(crate) index_status: Option<Result<IndexStatus, IndexError>>,
+    /// Only when the full-text search tokenizer setting changed: the
+    /// tokenizer the full-text search index was made with if it differs from
+    /// the new setting (`None` if it does not, or if the index has no
+    /// documents), or why it could not be read.
+    pub(crate) fts_index_differs: Option<Result<Option<FtsTokenizer>, IndexError>>,
 }
 
 #[derive(Debug)]
@@ -534,7 +549,8 @@ impl SettingChangeOutcome {
     pub(crate) fn anomalies(&self) -> Vec<OutcomeAnomaly> {
         anomalies_where([(
             OutcomeAnomaly::StatusUnreadable,
-            matches!(self.index_status, Some(Err(_))),
+            matches!(self.index_status, Some(Err(_)))
+                || matches!(self.fts_index_differs, Some(Err(_))),
         )])
     }
 }
@@ -929,6 +945,7 @@ mod tests {
                 after: serde_json::json!("embeddinggemma"),
             },
             index_status,
+            fts_index_differs: None,
         }
     }
 

@@ -48,6 +48,7 @@ impl TestConfig {
             resources_embedding_parallelism: 8,
             get_cli_limit_bytes: 1_048_576,
             get_mcp_limit_bytes: 1_048_576,
+            fts_tokenizer: crate::types::FtsTokenizer::Ipadic,
         }
     }
 

@@ -232,6 +232,7 @@ fn action(command: Command, format: &dyn Format) -> Result<Action, CliError> {
             optimize: !args.no_optimize,
         },
         Command::Optimize => Operation::Optimize,
+        Command::Fts(FtsCommand::Rebuild) => Operation::RebuildFts,
     };
     Ok(Action::Operation(CliOperation(operation)))
 }
@@ -556,6 +557,8 @@ enum Command {
     Embedding(EmbeddingCommand),
     #[command(about = "Maintain the index")]
     Optimize,
+    #[command(subcommand, about = "Rebuild the full-text search index")]
+    Fts(FtsCommand),
     #[command(about = "Start the MCP server")]
     Mcp(McpArgs),
 }
@@ -782,6 +785,12 @@ struct ResetSettingArgs {
 enum EmbeddingCommand {
     #[command(about = "Rebuild the embeddings with the configured embedding model")]
     Rebuild(RebuildArgs),
+}
+
+#[derive(Subcommand, Debug)]
+enum FtsCommand {
+    #[command(about = "Rebuild the full-text search index with the configured tokenizer")]
+    Rebuild,
 }
 
 #[derive(Args, Debug)]

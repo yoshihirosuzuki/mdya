@@ -105,6 +105,24 @@ async fn full_text_search_finds_the_documents_with_a_word_best_first() {
 }
 
 #[tokio::test]
+async fn ngram_full_text_search_finds_runs_of_characters_in_any_of_their_forms() {
+    let tables = TestTables::searchable_with_ngram(&[
+        document("zh", &["向量检索把文本转换成向量"]),
+        document("guide", &["ＬａｎｃｅＤＢのｶﾞｲﾄﾞ"]),
+        document("other", &["番茄炒蛋"]),
+    ])
+    .await;
+
+    let documents = search(&tables, request("检索", FullText, Document)).await;
+    let chunks = search(&tables, request("lancedbのガイド", FullText, Chunk)).await;
+
+    assert_eq!(keys(&documents), ["zh"]);
+    assert_eq!(documents.hits[0].snippet, "向量检索把文本转换成向量");
+    assert_eq!(keys(&chunks), ["guide"]);
+    assert_eq!(chunks.hits[0].snippet, "ＬａｎｃｅＤＢのｶﾞｲﾄﾞ");
+}
+
+#[tokio::test]
 async fn full_text_search_finds_a_document_with_any_of_the_words() {
     let tables = TestTables::searchable(&[
         document("first", &["alpha"]),
@@ -921,7 +939,9 @@ fn batches_without_rows_are_not_read() {
     );
 }
 
-fn settings_of_a_tokenizer_that_does_not_exist() -> FtsIndexBuilder {
+fn settings_of_a_tokenizer_that_does_not_exist(
+    _tokenizer: crate::types::FtsTokenizer,
+) -> FtsIndexBuilder {
     FtsIndexBuilder::default().base_tokenizer("lindera/no-such-dictionary".to_owned())
 }
 

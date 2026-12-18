@@ -31,8 +31,8 @@ use crate::query::{
 use crate::test_support::log_receiver::{LogRecord, capture_async};
 use crate::types::test_double::test_dir_lookup;
 use crate::types::{
-    BoxError, CollectionName, CollectionType, DocumentOutcome, EmbeddingModel, Key, Progress,
-    ProgressSink, TypeAttributes,
+    BoxError, CollectionName, CollectionType, DocumentOutcome, EmbeddingModel, FtsTokenizer, Key,
+    Progress, ProgressSink, TypeAttributes,
 };
 
 use super::super::test_double::{ProgressEvent, TestConfirmation, TestContentReader, TestProgress};
@@ -172,6 +172,7 @@ impl Doubles {
             collections: self.collections.clone(),
             query: self.query.clone(),
             ingests,
+            fts_tokenizer: FtsTokenizer::Ipadic,
             create_embedding: {
                 let created = Arc::clone(&self.created_embeddings);
                 Arc::new(move |settings| {
@@ -1563,16 +1564,21 @@ async fn the_status_is_the_whole_index_compared_with_the_configured_model() {
             collection_count: SafeInteger::new(2),
             document_count: SafeInteger::new(7),
             chunk_count: SafeInteger::new(35),
+            configured_fts_tokenizer: "ipadic".to_owned(),
+            index_fts_tokenizer: None,
             warnings: Vec::new(),
         }
     );
     assert_eq!(
         doubles.index.calls(),
-        [IndexCall::Status {
-            scope: StatusScope::All,
-            compared_model_name: "all-minilm".to_owned(),
-            check: DimensionCheck::Always,
-        }]
+        [
+            IndexCall::Status {
+                scope: StatusScope::All,
+                compared_model_name: "all-minilm".to_owned(),
+                check: DimensionCheck::Always,
+            },
+            IndexCall::FtsTokenizer,
+        ]
     );
     assert_eq!(doubles.collections.calls(), [CollectionsCall::List]);
     assert_eq!(lock.state(), LockState::default());

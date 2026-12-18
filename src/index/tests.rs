@@ -31,8 +31,24 @@ fn dictionary_config_path(data_dir: &Path) -> PathBuf {
 // ---------------------------------------------------------------- full-text search settings
 
 #[test]
+fn ngram_fts_index_params_make_runs_of_2_and_3_characters_without_english_rules() {
+    let params = serde_json::to_value(fts_index_params(FtsTokenizer::Ngram)).unwrap();
+
+    assert_eq!(params["base_tokenizer"], "ngram");
+    assert_eq!(params["min_ngram_length"], 2);
+    assert_eq!(params["max_ngram_length"], 3);
+    assert_eq!(params["prefix_only"], false);
+    assert_eq!(params["lower_case"], true);
+    assert_eq!(params["ascii_folding"], true);
+    assert_eq!(params["stem"], false);
+    assert_eq!(params["remove_stop_words"], false);
+    assert_eq!(params["max_token_length"], 255);
+    assert_eq!(params["with_position"], false);
+}
+
+#[test]
 fn fts_index_params_tokenize_with_lindera_ipadic_and_set_every_option() {
-    let params = serde_json::to_value(fts_index_params()).unwrap();
+    let params = serde_json::to_value(fts_index_params(FtsTokenizer::Ipadic)).unwrap();
 
     assert_eq!(params["base_tokenizer"], "lindera/ipadic");
     assert_eq!(params["language"], "English");
@@ -6894,4 +6910,317 @@ async fn a_rebuild_makes_every_chunk_rows_vector_and_leaves_disagreeing_document
         register(&index, &added).await.unwrap();
         assert_index_holds(data_dir.path(), &[&added], &other).await;
     }
+}
+
+// ---------------------------------------------------------------- full-text search tokenizer
+
+const CHINESE_BODY: &str = "使用向量检索的方法";
+
+/// The number of documents whose body full-text search finds `query` in,
+/// searching the column and normalizing the query as `query` does.
+async fn bodies_found(index: &LanceDbIndex, query: &str) -> usize {
+    use lancedb::index::scalar::{FtsQuery, FullTextSearchQuery, MatchQuery};
+    let tables = index.tables_for_query().await.unwrap().unwrap();
+    let query = fts_text(tables.document_fts_tokenizer, query).into_owned();
+    let words = MatchQuery::new(query).with_column(Some(tables.document_fts_column().to_owned()));
+    let search = tables
+        .document
+        .query()
+        .full_text_search(FullTextSearchQuery::new_query(FtsQuery::from(words)))
+        .select(Select::columns(&["key"]));
+    let batches: Vec<RecordBatch> = search.execute().await.unwrap().try_collect().await.unwrap();
+    batches.iter().map(RecordBatch::num_rows).sum()
+}
+
+#[tokio::test]
+async fn rebuild_fts_does_nothing_without_documents() {
+    prepare_full_text_search().await;
+    let (_data_dir, index) =
+        index_with(embedding_of(MODEL_NAME, 8), &Arc::new(TestHooks::default()));
+    let index = index.with_fts_tokenizer(FtsTokenizer::Ngram);
+
+    assert_eq!(index.rebuild_fts().await.unwrap(), FtsRebuild::NoDocuments);
+    assert_eq!(index.fts_tokenizer().await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn the_first_registration_indexes_with_the_configured_tokenizer() {
+    prepare_full_text_search().await;
+    let (_data_dir, index) =
+        index_with(embedding_of(MODEL_NAME, 8), &Arc::new(TestHooks::default()));
+    let index = index.with_fts_tokenizer(FtsTokenizer::Ngram);
+
+    register(&index, &document("zh.md", CHINESE_BODY))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        index.fts_tokenizer().await.unwrap(),
+        Some(FtsTokenizer::Ngram)
+    );
+    assert_eq!(bodies_found(&index, "检索").await, 1);
+}
+
+#[tokio::test]
+async fn emptied_tables_take_the_newly_configured_tokenizer_at_the_next_registration() {
+    prepare_full_text_search().await;
+    let hooks = Arc::new(TestHooks::default());
+    let embedding = embedding_of(MODEL_NAME, 8);
+    let (data_dir, ipadic) = index_with(embedding.clone(), &hooks);
+    let first = document("first.md", ASCII_BODY);
+    register(&ipadic, &first).await.unwrap();
+    ipadic
+        .delete_document(&first.collection, &first.key)
+        .await
+        .unwrap();
+
+    let ngram =
+        index_in(data_dir.path(), embedding, &hooks).with_fts_tokenizer(FtsTokenizer::Ngram);
+    register(&ngram, &document("zh.md", CHINESE_BODY))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        ngram.fts_tokenizer().await.unwrap(),
+        Some(FtsTokenizer::Ngram)
+    );
+}
+
+#[tokio::test]
+async fn changing_the_configured_tokenizer_keeps_the_index_until_rebuild_fts() {
+    prepare_full_text_search().await;
+    let hooks = Arc::new(TestHooks::default());
+    let embedding = embedding_of(MODEL_NAME, 8);
+    let (data_dir, ipadic) = index_with(embedding.clone(), &hooks);
+    register(&ipadic, &document("zh.md", CHINESE_BODY))
+        .await
+        .unwrap();
+    let ngram =
+        index_in(data_dir.path(), embedding, &hooks).with_fts_tokenizer(FtsTokenizer::Ngram);
+
+    register(&ngram, &document("other.md", ASCII_BODY))
+        .await
+        .unwrap();
+    let before = ngram.fts_tokenizer().await.unwrap();
+    let rebuilt = ngram.rebuild_fts().await.unwrap();
+    let again = ngram.rebuild_fts().await.unwrap();
+
+    assert_eq!(before, Some(FtsTokenizer::Ipadic));
+    assert_eq!(rebuilt, FtsRebuild::Rebuilt);
+    assert_eq!(again, FtsRebuild::AlreadyConfigured);
+    assert_eq!(
+        ngram.fts_tokenizer().await.unwrap(),
+        Some(FtsTokenizer::Ngram)
+    );
+    let tables = ngram.tables_for_query().await.unwrap().unwrap();
+    assert_eq!(tables.document_fts_tokenizer, FtsTokenizer::Ngram);
+    assert_eq!(tables.chunk_fts_tokenizer, FtsTokenizer::Ngram);
+    assert_eq!(bodies_found(&ngram, "检索").await, 1);
+    assert_eq!(fts_state(&ngram).await, ngram_only());
+}
+
+/// Where the full-text search indexes and the normalized columns are, for
+/// the document table and then the chunk table: (index on the text column,
+/// index on the normalized column, normalized column).
+type FtsState = [(bool, bool, bool); 2];
+
+async fn fts_state(index: &LanceDbIndex) -> FtsState {
+    let tables = index.store.pinned().await.unwrap().unwrap();
+    let mut state = [(false, false, false); 2];
+    for (at, (table, name)) in [
+        (&tables.document, TableName::Document),
+        (&tables.chunk, TableName::Chunk),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let indexes = FtsIndexes::of(table, name).await.unwrap();
+        let column = has_column(table, normalized_column(name)).await.unwrap();
+        state[at] = (
+            indexes.has(FtsTokenizer::Ipadic),
+            indexes.has(FtsTokenizer::Ngram),
+            column,
+        );
+    }
+    state
+}
+
+fn ngram_only() -> FtsState {
+    [(false, true, true); 2]
+}
+
+fn ipadic_only() -> FtsState {
+    [(true, false, false); 2]
+}
+
+/// An index of `CHINESE_BODY` made with `ipadic`, and the same index with
+/// `ngram` configured.
+async fn indexed_with_ipadic_and_ngram_configured(
+    hooks: &Arc<TestHooks>,
+) -> (tempfile::TempDir, LanceDbIndex) {
+    prepare_full_text_search().await;
+    let embedding = embedding_of(MODEL_NAME, 8);
+    let (data_dir, ipadic) = index_with(embedding.clone(), hooks);
+    register(&ipadic, &document("zh.md", CHINESE_BODY))
+        .await
+        .unwrap();
+    let ngram = index_in(data_dir.path(), embedding, hooks).with_fts_tokenizer(FtsTokenizer::Ngram);
+    (data_dir, ngram)
+}
+
+#[tokio::test]
+async fn rebuilding_back_to_ipadic_drops_the_ngram_indexes_and_normalized_columns() {
+    let hooks = Arc::new(TestHooks::default());
+    let (data_dir, ngram) = indexed_with_ipadic_and_ngram_configured(&hooks).await;
+    ngram.rebuild_fts().await.unwrap();
+    let embedding = embedding_of(MODEL_NAME, 8);
+    let ipadic = index_in(data_dir.path(), embedding, &hooks);
+
+    let rebuilt = ipadic.rebuild_fts().await.unwrap();
+
+    assert_eq!(rebuilt, FtsRebuild::Rebuilt);
+    assert_eq!(
+        ipadic.fts_tokenizer().await.unwrap(),
+        Some(FtsTokenizer::Ipadic)
+    );
+    assert_eq!(fts_state(&ipadic).await, ipadic_only());
+    assert_eq!(bodies_found(&ipadic, "向量").await, 1);
+}
+
+#[tokio::test]
+async fn a_rebuild_stopped_before_the_document_table_switches_still_searches_with_the_old_tokenizer()
+ {
+    let hooks = Arc::new(TestHooks::default());
+    let (_data_dir, ngram) = indexed_with_ipadic_and_ngram_configured(&hooks).await;
+    hooks.plan(LanceCall::CreateIndex(TableName::Chunk), Plan::Allow);
+    hooks.plan(LanceCall::CreateIndex(TableName::Document), Plan::Fail);
+
+    let stopped = ngram.rebuild_fts().await;
+
+    assert!(
+        matches!(stopped, Err(IndexError::CannotWrite { .. })),
+        "{stopped:?}"
+    );
+    assert_eq!(
+        ngram.fts_tokenizer().await.unwrap(),
+        Some(FtsTokenizer::Ipadic)
+    );
+    let tables = ngram.tables_for_query().await.unwrap().unwrap();
+    assert_eq!(tables.document_fts_tokenizer, FtsTokenizer::Ipadic);
+    assert_eq!(tables.chunk_fts_tokenizer, FtsTokenizer::Ipadic);
+    assert_eq!(ngram.rebuild_fts().await.unwrap(), FtsRebuild::Rebuilt);
+    assert_eq!(fts_state(&ngram).await, ngram_only());
+}
+
+#[tokio::test]
+async fn a_rebuild_stopped_after_the_document_table_switches_searches_with_the_new_tokenizer() {
+    let hooks = Arc::new(TestHooks::default());
+    let (_data_dir, ngram) = indexed_with_ipadic_and_ngram_configured(&hooks).await;
+    hooks.plan(LanceCall::DropIndex(TableName::Document), Plan::Fail);
+
+    let stopped = ngram.rebuild_fts().await;
+
+    assert!(
+        matches!(stopped, Err(IndexError::CannotWrite { .. })),
+        "{stopped:?}"
+    );
+    assert_eq!(
+        ngram.fts_tokenizer().await.unwrap(),
+        Some(FtsTokenizer::Ngram)
+    );
+    let tables = ngram.tables_for_query().await.unwrap().unwrap();
+    assert_eq!(tables.document_fts_tokenizer, FtsTokenizer::Ngram);
+    assert_eq!(tables.chunk_fts_tokenizer, FtsTokenizer::Ngram);
+    // Run again, it finishes what was left, without making Y's index again.
+    assert_eq!(
+        ngram.rebuild_fts().await.unwrap(),
+        FtsRebuild::AlreadyConfigured
+    );
+    assert_eq!(fts_state(&ngram).await, ngram_only());
+}
+
+#[tokio::test]
+async fn a_rebuild_stopped_while_adding_the_normalized_column_changes_nothing_and_finishes_when_run_again()
+ {
+    let hooks = Arc::new(TestHooks::default());
+    let (_data_dir, ngram) = indexed_with_ipadic_and_ngram_configured(&hooks).await;
+    hooks.plan(LanceCall::AddColumns(TableName::Chunk), Plan::Fail);
+
+    let stopped = ngram.rebuild_fts().await;
+
+    assert!(
+        matches!(stopped, Err(IndexError::CannotWrite { .. })),
+        "{stopped:?}"
+    );
+    assert_eq!(fts_state(&ngram).await, ipadic_only());
+    assert_eq!(ngram.rebuild_fts().await.unwrap(), FtsRebuild::Rebuilt);
+    assert_eq!(fts_state(&ngram).await, ngram_only());
+}
+
+#[tokio::test]
+async fn tables_whose_full_text_search_tokenizers_keep_differing_cannot_be_read() {
+    let hooks = Arc::new(TestHooks::default());
+    let (_data_dir, ngram) = indexed_with_ipadic_and_ngram_configured(&hooks).await;
+    // The document table switches to ngram, and the chunk table keeps only
+    // ipadic's index, which no rebuild leaves.
+    let tables = ngram.store.tables_to_read().await.unwrap().unwrap();
+    let store = &ngram.store;
+    store
+        .add_normalized_column(&tables.document, TableName::Document)
+        .await
+        .unwrap();
+    store
+        .make_full_text_index(&tables.document, TableName::Document, FtsTokenizer::Ngram)
+        .await
+        .unwrap();
+
+    let read = ngram.tables_for_query().await;
+
+    assert!(
+        matches!(read, Err(IndexError::CannotRead { .. })),
+        "{:?}",
+        read.err()
+    );
+}
+
+#[tokio::test]
+async fn ngram_finds_text_written_in_other_forms_of_its_characters() {
+    prepare_full_text_search().await;
+    let (_data_dir, index) =
+        index_with(embedding_of(MODEL_NAME, 8), &Arc::new(TestHooks::default()));
+    let index = index.with_fts_tokenizer(FtsTokenizer::Ngram);
+
+    register(&index, &document("guide.md", "ＬａｎｃｅＤＢのｶﾞｲﾄﾞ"))
+        .await
+        .unwrap();
+
+    assert_eq!(bodies_found(&index, "lancedb").await, 1);
+    assert_eq!(bodies_found(&index, "ガイド").await, 1);
+}
+
+#[tokio::test]
+async fn the_tokenizer_of_the_index_outlives_maintaining_it() {
+    let hooks = Arc::new(TestHooks::default());
+    let (_data_dir, ngram) = indexed_with_ipadic_and_ngram_configured(&hooks).await;
+    ngram.rebuild_fts().await.unwrap();
+    register(&ngram, &document("more.md", "更多的向量检索"))
+        .await
+        .unwrap();
+
+    ngram.maintain().await.unwrap();
+
+    assert_eq!(
+        ngram.fts_tokenizer().await.unwrap(),
+        Some(FtsTokenizer::Ngram)
+    );
+    assert_eq!(bodies_found(&ngram, "检索").await, 2);
+}
+
+#[test]
+fn ngram_text_is_nfkc_and_ipadic_text_is_as_written() {
+    assert_eq!(
+        fts_text(FtsTokenizer::Ngram, "ＬａｎｃｅＤＢのｶﾞｲﾄﾞ"),
+        "LanceDBのガイド"
+    );
+    assert_eq!(fts_text(FtsTokenizer::Ipadic, "ｶﾞｲﾄﾞ"), "ｶﾞｲﾄﾞ");
 }

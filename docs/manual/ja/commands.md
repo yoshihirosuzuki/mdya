@@ -20,6 +20,7 @@ mdya の CLI のコマンドの書き方と、出力です。例の出力の場�
 | 設定を見る | [`mdya config list`](#設定を見る-mdya-config-list) |
 | 設定を変える | [`mdya config set`、`mdya config reset`](#設定を変える-mdya-config-setmdya-config-reset) |
 | 埋め込みベクトルを作り直す | [`mdya embedding rebuild`](#埋め込みベクトルを作り直す-mdya-embedding-rebuild) |
+| 全文検索の索引を作り直す | [`mdya fts rebuild`](#全文検索の索引を作り直す-mdya-fts-rebuild) |
 | インデックスを保守する | [`mdya optimize`](#インデックスを保守する-mdya-optimize) |
 | MCP のサーバーを始める | [`mdya mcp`](#mcp-のサーバーを始める-mdya-mcp) |
 | mdya のバージョンを見る | [`mdya --version`、`mdya -v`](#mdya-のバージョンを見る-mdya---versionmdya--v) |
@@ -270,12 +271,13 @@ mdya search <クエリ> [--mode <fts|vector|hybrid>] [-c, --collection <collecti
 
 検索方式によってスコアの意味が違うので、違う検索方式のスコアどうしを比べないでください。
 
-全文検索の語の切り方は、次のとおりです。
+全文検索は、文章とクエリを、全文検索の索引を作った語の切り方で語に切ります ([設定の「全文検索の語の切り方」](configuration.md#全文検索の語の切り方))。その語の切り方は、`mdya status` で見られます。
 
-- 文章を、日本語の辞書 (IPADIC) で語に切ります。カタカナの複合語は、辞書にある語だけでできていれば、その語に分けます (「モデルキャッシュ」は「モデル」と「キャッシュ」)。
-- 英字と数字が混ざる並びは、英字と数字の切り替わりで分けます (`u32` は `u` と `32`)。英字の語の中の記号も語になります (`C++` の `++`)。
-- 半角と全角のカナや英数字、丸付きの数字などは、同じ文字として扱います。大文字と小文字、アクセント記号の有無、英語の語形の違い (`run` と `running`) は区別しません。日本語の活用の違い (「走る」と「走った」) は区別します。
-- 日本語の助詞、助動詞、接続詞、句読点や括弧などと、英語のよく出る語 (`the`、`a`、`you` など) は、探す語にしません。そのため、否定の「ない」も探す語にせず、「削除しない」は「削除し」と同じに探します。クエリの語が、すべて探す語にしない語のときは、何もヒットしません。
+- `ngram` では、文章の中の、続いた 2 文字と 3 文字の並びを語にします。
+- `ipadic` では、文章を、日本語の辞書 (IPADIC) で語に切ります。カタカナの複合語は、辞書にある語だけでできていれば、その語に分けます (「モデルキャッシュ」は「モデル」と「キャッシュ」)。英字と数字が混ざる並びは、英字と数字の切り替わりで分けます (`u32` は `u` と `32`)。英字の語の中の記号も語になります (`C++` の `++`)。
+- どちらの語の切り方でも、半角と全角のカナや英数字、丸付きの数字などは、同じ文字として扱い、大文字と小文字、アクセント記号の有無は区別しません。
+- `ipadic` では、英語の語形の違い (`run` と `running`) は区別しません。日本語の活用の違い (「走る」と「走った」) は区別します。
+- `ipadic` では、日本語の助詞、助動詞、接続詞、句読点や括弧などと、英語のよく出る語 (`the`、`a`、`you` など) は、探す語にしません。そのため、否定の「ない」も探す語にせず、「削除しない」は「削除し」と同じに探します。クエリの語が、すべて探す語にしない語のときは、何もヒットしません。
 - 255 バイト以上の語 (UTF-8 で数えます。日本語では、およそ 85 字以上) は、語にしません。
 
 ### 結果
@@ -372,19 +374,25 @@ chunks without embeddings: 0
 collections: 1
 documents: 3
 chunks: 7
+configured full-text search tokenizer: ipadic
+index full-text search tokenizer: ipadic
 ```
 
 - `configured embedding model`: 設定の埋め込みモデルと、それが作る埋め込みベクトルの次元です。
 - `index embedding model`: インデックスの埋め込みベクトルを作った埋め込みモデルと、それが設定の埋め込みモデルと同じかです。その下の行は、その埋め込みモデルで作った埋め込みベクトルを持つ chunk の数と、そのうち埋め込みベクトルが chunk の全体を表していない chunk の数 (`truncated`。[埋め込みモデルのコンテキスト長を超える chunk がある](errors.md#埋め込みモデルのコンテキスト長を超える-chunk-がある)) です。インデックスに chunk がないときは、`index embedding model: none` と出ます。
 - `chunks without embeddings`: 埋め込みベクトルを持たない chunk の数です。
 - `collections`、`documents`、`chunks`: インデックス全体の collection、文書、chunk の数です。
+- `configured full-text search tokenizer`: 設定の全文検索の語の切り方です ([設定の「全文検索の語の切り方」](configuration.md#全文検索の語の切り方))。
+- `index full-text search tokenizer`: 全文検索の索引を作った語の切り方です。全文検索は、文章とクエリを、この語の切り方で語に切ります。インデックスに文書がないときは、`none` と出ます。
 - `warning`: 結果の警告です。設定の埋め込みモデルを使えずに次元を確かめられなかったときに、最後に、そのことと理由を 1 行で出します ([埋め込みモデルを使えない](errors.md#埋め込みモデルを使えない))。`--json` では `warnings` に入ります。
 
 `--json` を付けたときの形は、次のとおりです。
 
 ```json
-{"version":"X.Y.Z","configured_embedding_model":"cl-nagoya/ruri-v3-30m","configured_embedding_dimension":256,"index_embedding_models":[{"model":"cl-nagoya/ruri-v3-30m","dimension":256,"configured":true,"chunk_count":7,"truncated_chunk_count":0}],"chunks_without_embedding_count":0,"collection_count":1,"document_count":3,"chunk_count":7,"warnings":[]}
+{"version":"X.Y.Z","configured_embedding_model":"cl-nagoya/ruri-v3-30m","configured_embedding_dimension":256,"index_embedding_models":[{"model":"cl-nagoya/ruri-v3-30m","dimension":256,"configured":true,"chunk_count":7,"truncated_chunk_count":0}],"chunks_without_embedding_count":0,"collection_count":1,"document_count":3,"chunk_count":7,"configured_fts_tokenizer":"ipadic","index_fts_tokenizer":"ipadic","warnings":[]}
 ```
+
+`index_fts_tokenizer` は、インデックスに文書がないときは `null` です。
 
 `configured_embedding_dimension` と `configured` は、設定の埋め込みモデルを使えずに次元を確かめられなかったときは `null` です。そのときは、理由を `warnings` に入れます ([埋め込みモデルを使えない](errors.md#埋め込みモデルを使えない))。エラーにはしません。
 
@@ -405,12 +413,13 @@ resources.memory_limit_mb = 8192
 resources.embedding_parallelism = 8
 get.cli_limit_bytes = 1048576
 get.mcp_limit_bytes = 1048576
+fts.tokenizer = ipadic
 ```
 
 `--json` を付けると、設定の名前を項目の名前にした JSON のオブジェクトで返します。
 
 ```json
-{"mcp.show_version":true,"embedding.model":"cl-nagoya/ruri-v3-30m","embedding.ollama_endpoint":"http://127.0.0.1:11434","resources.memory_limit_mb":8192,"resources.embedding_parallelism":8,"get.cli_limit_bytes":1048576,"get.mcp_limit_bytes":1048576}
+{"mcp.show_version":true,"embedding.model":"cl-nagoya/ruri-v3-30m","embedding.ollama_endpoint":"http://127.0.0.1:11434","resources.memory_limit_mb":8192,"resources.embedding_parallelism":8,"get.cli_limit_bytes":1048576,"get.mcp_limit_bytes":1048576,"fts.tokenizer":"ipadic"}
 ```
 
 ## 設定を変える (`mdya config set`、`mdya config reset`)
@@ -440,6 +449,15 @@ Until you run mdya embedding rebuild, vector search finds nothing, and update an
 
 変えたあとの埋め込みモデルの名前が、インデックスの埋め込みベクトルを作った埋め込みモデルと同じで、そのモデルを使えずに次元を確かめられないときは、エラーにせず設定を変えます。インデックスの埋め込みベクトルが、変えたあとの埋め込みモデルで作ったものかがわからないことと、その理由を伝えます ([埋め込みモデルを使えない](errors.md#埋め込みモデルを使えない))。
 
+全文検索の語の切り方を変えたときは、全文検索の索引を作った語の切り方が違えば、そのことを伝えます。`mdya fts rebuild` で作り直すまで、全文検索の索引は変わりません ([設定の「全文検索の語の切り方」](configuration.md#全文検索の語の切り方))。
+
+```
+$ mdya config set fts.tokenizer ngram
+Changed fts.tokenizer from ipadic to ngram.
+The full-text search index was made with another tokenizer (ipadic).
+Until you run mdya fts rebuild, full-text search cuts text and queries into words with it.
+```
+
 動いている MCP のサーバーには、サーバーを始め直したときに効きます。
 
 起こりうるエラー: [設定の名前がない](errors.md#設定の名前がない)、[設定の値が正しくない](errors.md#設定の値が正しくない)
@@ -465,6 +483,27 @@ Nothing was rebuilt: the embeddings were already made with the configured model.
 ```
 
 起こりうるエラー: [埋め込みモデルを使えない](errors.md#埋め込みモデルを使えない)、[埋め込みモデルのコンテキスト長を超える chunk がある](errors.md#埋め込みモデルのコンテキスト長を超える-chunk-がある)
+
+## 全文検索の索引を作り直す (`mdya fts rebuild`)
+
+```
+mdya fts rebuild
+```
+
+全文検索の索引を、設定の全文検索の語の切り方で作り直します ([設定の「全文検索の語の切り方」](configuration.md#全文検索の語の切り方))。取り込み元は読まず、文書の本文、chunk、埋め込みベクトルは変えません。
+
+- 全文検索の索引を作った語の切り方が設定と同じときと、インデックスに文書がないときは、何もしません。
+- 作り直し終えて新しい全文検索の索引に切り替えるまで、全文検索は前の全文検索の索引で探します。切り替えたあとは、次の検索から、新しい全文検索の索引で探します。
+- 途中で止めたときは、同じコマンドをもう一度実行すると、作り直しを終えます。
+
+```
+$ mdya fts rebuild
+Rebuilt the full-text search index with the configured tokenizer.
+$ mdya fts rebuild
+Nothing was rebuilt: the full-text search index was already made with the configured tokenizer.
+```
+
+このコマンドにあたる MCP のツールはありません。
 
 ## インデックスを保守する (`mdya optimize`)
 

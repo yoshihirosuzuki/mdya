@@ -20,8 +20,9 @@ use tempfile::TempDir;
 
 use crate::embedding::test_double::TestEmbedding;
 use crate::index::test_double::TestIndex;
-use crate::index::{QueryTables, fts_index_params};
+use crate::index::{QueryTables, fts_index_params, fts_text};
 use crate::test_support::prepare_full_text_search;
+use crate::types::FtsTokenizer;
 
 const MODEL_NAME: &str = "test-model";
 const DIMENSION: usize = 8;
@@ -138,6 +139,7 @@ pub(super) struct TestTables {
     directory: TempDir,
     pub(super) document: Table,
     pub(super) chunk: Table,
+    fts_tokenizer: FtsTokenizer,
 }
 
 impl TestTables {
@@ -161,6 +163,7 @@ impl TestTables {
             directory,
             document,
             chunk,
+            fts_tokenizer: FtsTokenizer::Ipadic,
         }
     }
 
@@ -181,7 +184,7 @@ impl TestTables {
         let index = |table: &Table, column: &'static str| {
             let table = table.clone();
             async move {
-                let settings = LanceIndex::FTS(fts_index_params());
+                let settings = LanceIndex::FTS(fts_index_params(FtsTokenizer::Ipadic));
                 table
                     .create_index(&[column], settings)
                     .execute()
@@ -192,6 +195,32 @@ impl TestTables {
         index(&tables.document, "body").await;
         index(&tables.chunk, "text").await;
         tables
+    }
+
+    /// Searchable tables as `index` makes them for the `ngram` tokenizer:
+    /// each table has a column of its text normalized with NFKC, and the
+    /// full-text search index is on that column.
+    pub(super) async fn searchable_with_ngram(documents: &[TestDocument]) -> Self {
+        let directory = TempDir::new().unwrap();
+        let connection = lancedb::connect(directory.path().to_str().unwrap());
+        let connection = connection.execute().await.unwrap();
+        let rows = with_nfkc(document_rows(documents), "body", "body_nfkc");
+        let document = connection.create_table("document", rows);
+        let document = document.execute().await.unwrap();
+        let rows = chunk_batch(&chunk_rows_of(documents), MODEL_NAME);
+        let chunk = connection.create_table("chunk", with_nfkc(rows, "text", "text_nfkc"));
+        let chunk = chunk.execute().await.unwrap();
+        for (table, column) in [(&document, "body_nfkc"), (&chunk, "text_nfkc")] {
+            let settings = LanceIndex::FTS(fts_index_params(FtsTokenizer::Ngram));
+            let creating = table.create_index(&[column], settings);
+            creating.execute().await.unwrap();
+        }
+        Self {
+            directory,
+            document,
+            chunk,
+            fts_tokenizer: FtsTokenizer::Ngram,
+        }
     }
 
     pub(super) async fn add_chunk_rows(&self, rows: &[TestChunkRow]) {
@@ -205,6 +234,8 @@ impl TestTables {
         QueryTables {
             document: self.document.clone(),
             chunk: self.chunk.clone(),
+            document_fts_tokenizer: self.fts_tokenizer,
+            chunk_fts_tokenizer: self.fts_tokenizer,
         }
     }
 
@@ -221,8 +252,28 @@ impl TestTables {
         QueryTables {
             document: pinned_table(&connection, "document").await,
             chunk: pinned_table(&connection, "chunk").await,
+            document_fts_tokenizer: self.fts_tokenizer,
+            chunk_fts_tokenizer: self.fts_tokenizer,
         }
     }
+}
+
+/// `batch` with a last column `target` of the text in its column `source`
+/// normalized as `ngram` normalizes it.
+fn with_nfkc(batch: RecordBatch, source: &str, target: &str) -> RecordBatch {
+    let text = batch.column_by_name(source).unwrap();
+    let text = text.as_any().downcast_ref::<StringArray>().unwrap();
+    let normalized: StringArray = text
+        .iter()
+        .map(|text| text.map(|text| fts_text(FtsTokenizer::Ngram, text).into_owned()))
+        .collect();
+    let schema = batch.schema();
+    let mut fields: Vec<FieldRef> = schema.fields().iter().cloned().collect();
+    fields.push(Arc::new(Field::new(target, DataType::Utf8, true)));
+    let schema = Schema::new_with_metadata(fields, schema.metadata().clone());
+    let mut columns = batch.columns().to_vec();
+    columns.push(Arc::new(normalized));
+    RecordBatch::try_new(Arc::new(schema), columns).unwrap()
 }
 
 /// An `index` test double that hands out `tables` on every call.
@@ -231,6 +282,8 @@ pub(super) fn index_handing_out(tables: QueryTables) -> TestIndex {
         Ok(Some(QueryTables {
             document: tables.document.clone(),
             chunk: tables.chunk.clone(),
+            document_fts_tokenizer: tables.document_fts_tokenizer,
+            chunk_fts_tokenizer: tables.chunk_fts_tokenizer,
         }))
     })
 }

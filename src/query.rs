@@ -8,7 +8,7 @@ use lancedb::index::scalar::FtsIndexBuilder;
 
 use crate::embedding::{Embedding, EmbeddingError};
 use crate::index::{Index, IndexError, fts_index_params};
-use crate::types::{BoxError, CollectionName, Key};
+use crate::types::{BoxError, CollectionName, FtsTokenizer, Key};
 
 mod document;
 mod search;
@@ -34,7 +34,7 @@ impl IndexedQuery {
     fn new(
         embedding: Arc<dyn Embedding>,
         index: Arc<dyn Index>,
-        fts_settings: fn() -> FtsIndexBuilder,
+        fts_settings: fn(FtsTokenizer) -> FtsIndexBuilder,
     ) -> Self {
         Self {
             embedding,

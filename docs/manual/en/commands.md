@@ -20,6 +20,7 @@ This page shows how to write the commands of mdya's CLI, and what they output. I
 | Show the settings | [`mdya config list`](#showing-the-settings-mdya-config-list) |
 | Change the settings | [`mdya config set`, `mdya config reset`](#changing-settings-mdya-config-set-mdya-config-reset) |
 | Rebuild the embeddings | [`mdya embedding rebuild`](#rebuilding-the-embeddings-mdya-embedding-rebuild) |
+| Rebuild the full-text search index | [`mdya fts rebuild`](#rebuilding-the-full-text-search-index-mdya-fts-rebuild) |
 | Maintain the index | [`mdya optimize`](#maintaining-the-index-mdya-optimize) |
 | Start the MCP server | [`mdya mcp`](#starting-the-mcp-server-mdya-mcp) |
 | Show the mdya version | [`mdya --version`, `mdya -v`](#showing-the-mdya-version-mdya---version-mdya--v) |
@@ -270,12 +271,13 @@ mdya search <query> [--mode <fts|vector|hybrid>] [-c, --collection <collection n
 
 The meaning of the score differs by search mode, so do not compare scores from different search modes.
 
-Full-text search splits text into words as follows.
+Full-text search splits text and queries into words with the tokenizer the full-text search index was made with ([Settings: Full-text search tokenizer](configuration.md#full-text-search-tokenizer)). `mdya status` shows that tokenizer.
 
-- Text is split into words with a Japanese dictionary (IPADIC). A katakana compound word is split into its words if it is made only of words in the dictionary ("モデルキャッシュ" becomes "モデル" and "キャッシュ").
-- A run of mixed letters and digits is split where it switches between letters and digits (`u32` becomes `u` and `32`). Symbols inside a word of letters also become words (the `++` of `C++`).
-- Half-width and full-width forms of kana, letters, and digits, circled numbers, and the like are treated as the same characters. Upper and lower case, the presence or absence of accent marks, and differences in English word forms (`run` and `running`) are not distinguished. Differences in Japanese conjugation ("走る" and "走った") are distinguished.
-- Japanese particles, auxiliary verbs, conjunctions, punctuation marks, brackets, and the like, and common English words (`the`, `a`, `you`, and so on) are not used as search words. Because of this, the negative "ない" is not used as a search word either, and "削除しない" is searched the same as "削除し". When all the words of the query are words that are not used as search words, there are no hits.
+- With `ngram`, the words are the runs of 2 and 3 characters in a row in the text.
+- With `ipadic`, text is split into words with a Japanese dictionary (IPADIC). A katakana compound word is split into its words if it is made only of words in the dictionary ("モデルキャッシュ" becomes "モデル" and "キャッシュ"). A run of mixed letters and digits is split where it switches between letters and digits (`u32` becomes `u` and `32`). Symbols inside a word of letters also become words (the `++` of `C++`).
+- With either tokenizer, half-width and full-width forms of kana, letters, and digits, circled numbers, and the like are treated as the same characters, and upper and lower case and the presence or absence of accent marks are not distinguished.
+- With `ipadic`, differences in English word forms (`run` and `running`) are not distinguished. Differences in Japanese conjugation ("走る" and "走った") are distinguished.
+- With `ipadic`, Japanese particles, auxiliary verbs, conjunctions, punctuation marks, brackets, and the like, and common English words (`the`, `a`, `you`, and so on) are not used as search words. Because of this, the negative "ない" is not used as a search word either, and "削除しない" is searched the same as "削除し". When all the words of the query are words that are not used as search words, there are no hits.
 - Words of 255 bytes or more (counted in UTF-8; for Japanese, about 85 characters or more) are not taken as words.
 
 ### Results
@@ -372,19 +374,25 @@ chunks without embeddings: 0
 collections: 1
 documents: 3
 chunks: 7
+configured full-text search tokenizer: ipadic
+index full-text search tokenizer: ipadic
 ```
 
 - `configured embedding model`: The configured embedding model, and the number of dimensions of the embeddings it makes.
 - `index embedding model`: The embedding model the index's embeddings were made with, and whether it is the same as the configured embedding model. The line below it shows the number of chunks that have embeddings made with that embedding model, and how many of those chunks have embeddings that do not represent the whole chunk (`truncated`; [Some chunks are longer than the embedding model's context length](errors.md#some-chunks-are-longer-than-the-embedding-models-context-length)). When the index has no chunks, `index embedding model: none` is shown.
 - `chunks without embeddings`: The number of chunks that have no embeddings.
 - `collections`, `documents`, `chunks`: The numbers of collections, documents, and chunks in the whole index.
+- `configured full-text search tokenizer`: The configured full-text search tokenizer ([Settings: Full-text search tokenizer](configuration.md#full-text-search-tokenizer)).
+- `index full-text search tokenizer`: The tokenizer the full-text search index was made with. Full-text search splits text and queries into words with it. When the index has no documents, `none` is shown.
 - `warning`: A warning in the result. When the configured embedding model could not be used and its number of dimensions could not be checked, a last line shows that, with the reason ([The embedding model cannot be used](errors.md#the-embedding-model-cannot-be-used)). With `--json`, it is in `warnings`.
 
 With `--json`, the output looks like this.
 
 ```json
-{"version":"X.Y.Z","configured_embedding_model":"cl-nagoya/ruri-v3-30m","configured_embedding_dimension":256,"index_embedding_models":[{"model":"cl-nagoya/ruri-v3-30m","dimension":256,"configured":true,"chunk_count":7,"truncated_chunk_count":0}],"chunks_without_embedding_count":0,"collection_count":1,"document_count":3,"chunk_count":7,"warnings":[]}
+{"version":"X.Y.Z","configured_embedding_model":"cl-nagoya/ruri-v3-30m","configured_embedding_dimension":256,"index_embedding_models":[{"model":"cl-nagoya/ruri-v3-30m","dimension":256,"configured":true,"chunk_count":7,"truncated_chunk_count":0}],"chunks_without_embedding_count":0,"collection_count":1,"document_count":3,"chunk_count":7,"configured_fts_tokenizer":"ipadic","index_fts_tokenizer":"ipadic","warnings":[]}
 ```
+
+`index_fts_tokenizer` is `null` when the index has no documents.
 
 `configured_embedding_dimension` and `configured` are `null` when the configured embedding model could not be used and its number of dimensions could not be checked. In that case, the reason is put in `warnings` ([The embedding model cannot be used](errors.md#the-embedding-model-cannot-be-used)). It is not treated as an error.
 
@@ -405,12 +413,13 @@ resources.memory_limit_mb = 8192
 resources.embedding_parallelism = 8
 get.cli_limit_bytes = 1048576
 get.mcp_limit_bytes = 1048576
+fts.tokenizer = ipadic
 ```
 
 With `--json`, returns a JSON object whose member names are the names of the settings.
 
 ```json
-{"mcp.show_version":true,"embedding.model":"cl-nagoya/ruri-v3-30m","embedding.ollama_endpoint":"http://127.0.0.1:11434","resources.memory_limit_mb":8192,"resources.embedding_parallelism":8,"get.cli_limit_bytes":1048576,"get.mcp_limit_bytes":1048576}
+{"mcp.show_version":true,"embedding.model":"cl-nagoya/ruri-v3-30m","embedding.ollama_endpoint":"http://127.0.0.1:11434","resources.memory_limit_mb":8192,"resources.embedding_parallelism":8,"get.cli_limit_bytes":1048576,"get.mcp_limit_bytes":1048576,"fts.tokenizer":"ipadic"}
 ```
 
 ## Changing settings (`mdya config set`, `mdya config reset`)
@@ -440,6 +449,15 @@ Until you run mdya embedding rebuild, vector search finds nothing, and update an
 
 When the name of the new embedding model is the same as that of the embedding model the index's embeddings were made with, and that model cannot be used so its number of dimensions cannot be checked, the setting is changed without an error. mdya tells you that it cannot tell whether the index's embeddings were made with the new embedding model, and why ([The embedding model cannot be used](errors.md#the-embedding-model-cannot-be-used)).
 
+When you change the full-text search tokenizer, mdya tells you if the full-text search index was made with another tokenizer. The full-text search index does not change until you rebuild it with `mdya fts rebuild` ([Settings: Full-text search tokenizer](configuration.md#full-text-search-tokenizer)).
+
+```
+$ mdya config set fts.tokenizer ngram
+Changed fts.tokenizer from ipadic to ngram.
+The full-text search index was made with another tokenizer (ipadic).
+Until you run mdya fts rebuild, full-text search cuts text and queries into words with it.
+```
+
 For an MCP server that is running, the change takes effect when the server is restarted.
 
 Possible errors: [There is no setting with that name](errors.md#there-is-no-setting-with-that-name), [The value is not valid for the setting](errors.md#the-value-is-not-valid-for-the-setting)
@@ -465,6 +483,27 @@ Nothing was rebuilt: the embeddings were already made with the configured model.
 ```
 
 Possible errors: [The embedding model cannot be used](errors.md#the-embedding-model-cannot-be-used), [Some chunks are longer than the embedding model's context length](errors.md#some-chunks-are-longer-than-the-embedding-models-context-length)
+
+## Rebuilding the full-text search index (`mdya fts rebuild`)
+
+```
+mdya fts rebuild
+```
+
+Rebuilds the full-text search index with the configured full-text search tokenizer ([Settings: Full-text search tokenizer](configuration.md#full-text-search-tokenizer)). The sources are not read, and the bodies of the documents, the chunks, and the embeddings are not changed.
+
+- When the full-text search index was made with the configured tokenizer, or the index has no documents, it does nothing.
+- Until it has finished rebuilding and switches to the new full-text search index, full-text search uses the previous one. From the next search after the switch, it uses the new one.
+- If it is stopped partway, running the same command again finishes the rebuild.
+
+```
+$ mdya fts rebuild
+Rebuilt the full-text search index with the configured tokenizer.
+$ mdya fts rebuild
+Nothing was rebuilt: the full-text search index was already made with the configured tokenizer.
+```
+
+There is no MCP tool for this command.
 
 ## Maintaining the index (`mdya optimize`)
 

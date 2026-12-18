@@ -22,7 +22,7 @@ mdya は、検索の結果を返すところまでを受け持ちます。クエ
 
 既定の設定は、日本語の文書向けです。既定の埋め込みモデル `cl-nagoya/ruri-v3-30m` は日本語のモデルで、全文検索は、日本語の辞書 (IPADIC) で語を切ります。
 
-日本語のほかの言語の文書に使えそうな埋め込みモデルとして、`google/embeddinggemma-300m`、`sentence-transformers/all-MiniLM-L6-v2` (英語) と、Ollama のモデルを選べます。ただし、日本語のほかの言語の文書で、検索の精度は確かめていません ([説明書の「文書の言語」](docs/manual/ja/configuration.md#文書の言語))。
+日本語のほかの言語の文書に使えそうな埋め込みモデルとして、`google/embeddinggemma-300m`、`sentence-transformers/all-MiniLM-L6-v2` (英語) と、Ollama のモデルを選べます。全文検索では、辞書を使わない語の切り方 `ngram` を選べます。ただし、日本語のほかの言語の文書で、検索の精度は確かめていません ([説明書の「文書の言語」](docs/manual/ja/configuration.md#文書の言語))。
 
 ### 前のバージョンを使っていた人へ
 

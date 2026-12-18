@@ -426,6 +426,14 @@ impl Index for RecordingIndex {
         unimplemented!()
     }
 
+    async fn fts_tokenizer(&self) -> Result<Option<crate::types::FtsTokenizer>, IndexError> {
+        unimplemented!()
+    }
+
+    async fn rebuild_fts(&self) -> Result<crate::index::FtsRebuild, IndexError> {
+        unimplemented!()
+    }
+
     async fn tables_for_query(&self) -> Result<Option<QueryTables>, IndexError> {
         unimplemented!()
     }

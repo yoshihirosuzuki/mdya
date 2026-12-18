@@ -74,6 +74,7 @@ Commands:
   config      Show and change the settings
   embedding   Rebuild the embeddings
   optimize    Maintain the index
+  fts         Rebuild the full-text search index
   mcp         Start the MCP server
 
 Options:

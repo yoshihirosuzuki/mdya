@@ -100,7 +100,10 @@ mod tests {
         let batch = RecordBatch::try_new(schema, vec![Arc::new(texts)]).unwrap();
         let table = db.create_table("t", batch).execute().await.unwrap();
         table
-            .create_index(&["text"], Index::FTS(fts_index_params()))
+            .create_index(
+                &["text"],
+                Index::FTS(fts_index_params(crate::types::FtsTokenizer::Ipadic)),
+            )
             .execute()
             .await
             .unwrap();
