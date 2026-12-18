@@ -566,21 +566,6 @@ async fn the_exchange_cannot_start_when_the_client_closes_stdin_first() {
 }
 
 #[tokio::test]
-async fn the_exchange_cannot_start_when_a_notification_comes_first() {
-    let (parts, _) = parts(TestOperations::new());
-    let (mut client, server) = start(parts);
-
-    client
-        .send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
-        .await;
-
-    assert!(matches!(
-        server.await.unwrap(),
-        Err(McpError::Transport { .. })
-    ));
-}
-
-#[tokio::test]
 async fn the_server_ends_without_an_error_when_stdout_is_closed_after_starting() {
     let (parts, _) = parts(TestOperations::new());
     let (mut client, server) = start(parts);

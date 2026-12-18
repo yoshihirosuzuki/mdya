@@ -314,7 +314,7 @@ How to fix:
 
 ## The connection with the MCP client cannot be started
 
-- When it happens: In `mdya mcp` (stdio), when the connection with the MCP client cannot be started. For example, the first thing that arrived was not a request, or the connection was cut before it started. Exit code 1.
+- When it happens: In `mdya mcp` (stdio), when the connection with the MCP client cannot be started. For example, the connection was cut before it started. Exit code 1.
 - How to fix: Check the MCP client's settings, and restart the MCP server from the MCP client.
 
 ## The settings and index directory cannot be determined

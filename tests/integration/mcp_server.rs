@@ -574,31 +574,29 @@ fn over_stdio_the_server_gives_its_name_version_and_tools_and_ends_with_0_when_s
 
 #[test]
 #[ignore = "left out of the default tests to keep them few; run it with `just integration`"]
-fn over_stdio_the_exchange_cannot_start_after_a_notification_or_stdin_closed_and_ends_with_1() {
+fn over_stdio_the_exchange_cannot_start_when_the_client_closes_stdin_first_and_ends_with_1() {
     let workspace = Workspace::new();
-    let mut notified_first = StdioServer::start(workspace.executable());
-    notified_first.send(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
-    let mut closed_first = StdioServer::start(workspace.executable());
+    let mut server = StdioServer::start(workspace.executable());
 
-    for ended in [notified_first.finish(), closed_first.finish()] {
-        assert_eq!(ended.status.code(), Some(1), "{}", ended.stderr);
-        assert_eq!(ended.stdout, Vec::<String>::new());
-        assert!(
-            ended
-                .stderr
-                .starts_with("Error: the connection with the MCP client cannot be started\n"),
-            "{}",
-            ended.stderr
-        );
-        assert!(
-            ended.stderr.ends_with(
-                "How to fix:\n    Check the MCP client's settings, then start the MCP server \
-                 again from the MCP client.\n"
-            ),
-            "{}",
-            ended.stderr
-        );
-    }
+    let ended = server.finish();
+
+    assert_eq!(ended.status.code(), Some(1), "{}", ended.stderr);
+    assert_eq!(ended.stdout, Vec::<String>::new());
+    assert!(
+        ended
+            .stderr
+            .starts_with("Error: the connection with the MCP client cannot be started\n"),
+        "{}",
+        ended.stderr
+    );
+    assert!(
+        ended.stderr.ends_with(
+            "How to fix:\n    Check the MCP client's settings, then start the MCP server \
+             again from the MCP client.\n"
+        ),
+        "{}",
+        ended.stderr
+    );
     assert!(!workspace.model_was_prepared());
 }
 
