@@ -123,10 +123,9 @@ pub(crate) enum McpError {
         source: std::io::Error,
     },
     /// The MCP server (stdio) could not start the exchange with the MCP
-    /// client: for example, the client closed stdin or sent something other
-    /// than a request first, or the reply could not be written to stdout. Not
-    /// returned for a failure after the exchange started, nor by the MCP
-    /// server (HTTP), which keeps running.
+    /// client: for example, the client closed stdin first, or the reply could
+    /// not be written to stdout. Not returned for a failure after the exchange
+    /// started, nor by the MCP server (HTTP), which keeps running.
     #[error("the connection with the MCP client cannot be started")]
     Transport { source: BoxError },
     /// A tool's input does not fit its input schema. `input` is the name of
