@@ -1,5 +1,5 @@
 //! Tests that fetch the real models from Hugging Face and run them. They are
-//! ignored by default, because they need the network and fetch up to 1.2 GB
+//! ignored by default, because they need the network and fetch up to 2.3 GB
 //! per model. Run them by hand, in release mode so that the models run at
 //! their real speed:
 //! `cargo test --release --lib real_model -- --ignored --test-threads=1 --skip measure_chunks_per_call`.
@@ -197,6 +197,42 @@ async fn embeddinggemma_300m_matches_ollama_and_handles_long_texts() {
     assert_relates(embedding.as_ref(), texts[0], texts[1], texts[2]).await;
     // Far more than 2048 tokens.
     assert_long_text_handling(embedding.as_ref(), &"lapis lazuli is blue ".repeat(1000)).await;
+}
+
+#[tokio::test]
+#[ignore = "needs the network: fetches Snowflake/snowflake-arctic-embed-l-v2.0"]
+async fn snowflake_arctic_embed_l_v2_relates_chinese_texts_and_handles_long_ones() {
+    let cache = Cache::new();
+    let embedding = embedding("Snowflake/snowflake-arctic-embed-l-v2.0", &cache);
+
+    assert_eq!(embedding.model().await.unwrap().dimension, 1024);
+    assert_relates(
+        embedding.as_ref(),
+        "南瓜的家常做法",
+        "清炒南瓜丝：南瓜去皮切成细丝，锅烧热放油，入南瓜丝快速翻炒，放盐调味出锅。",
+        "提交拉取请求之前，先在本地运行检查。",
+    )
+    .await;
+    // Far more than 8192 tokens.
+    assert_long_text_handling(embedding.as_ref(), &"南瓜去皮切成细丝。".repeat(3000)).await;
+}
+
+#[tokio::test]
+#[ignore = "needs the network: fetches intfloat/multilingual-e5-small"]
+async fn multilingual_e5_small_relates_chinese_texts_and_handles_long_ones() {
+    let cache = Cache::new();
+    let embedding = embedding("intfloat/multilingual-e5-small", &cache);
+
+    assert_eq!(embedding.model().await.unwrap().dimension, 384);
+    assert_relates(
+        embedding.as_ref(),
+        "南瓜的家常做法",
+        "清炒南瓜丝：南瓜去皮切成细丝，锅烧热放油，入南瓜丝快速翻炒，放盐调味出锅。",
+        "提交拉取请求之前，先在本地运行检查。",
+    )
+    .await;
+    // Far more than 512 tokens.
+    assert_long_text_handling(embedding.as_ref(), &"南瓜去皮切成细丝。".repeat(300)).await;
 }
 
 /// About 4,300 characters of text that does not repeat a sentence: longer

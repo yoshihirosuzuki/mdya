@@ -45,6 +45,8 @@ You can choose from the following embedding models.
 | `cl-nagoya/ruri-v3-30m` (default) | A Japanese-language model |
 | `google/embeddinggemma-300m` | A model that you need permission to use ([Gated models](#gated-models)) |
 | `sentence-transformers/all-MiniLM-L6-v2` | An English-language model |
+| `Snowflake/snowflake-arctic-embed-l-v2.0` | A multilingual model (about 2.3 GB) |
+| `intfloat/multilingual-e5-small` | A multilingual model (about 470 MB) |
 | `ollama:<model name>` | Leaves making the embeddings to Ollama ([Using Ollama](#using-ollama)) |
 
 mdya runs the models other than Ollama's on your computer. The first time a model is used, mdya downloads it from Hugging Face and puts it in the embedding model cache directory (`cl-nagoya/ruri-v3-30m` is about 150 MB). From the second time on, mdya reads it from the cache. So a network connection is needed only the first time a model is used.
@@ -56,7 +58,7 @@ The default settings are meant for Japanese documents.
 - The default embedding model, `cl-nagoya/ruri-v3-30m`, is a Japanese-language model.
 - Full-text search splits text into words with a Japanese dictionary (IPADIC). You can also search for English words ([Commands: Searching](commands.md#searching-mdya-search)). It is not adapted to how words are split in other languages.
 
-For documents in languages other than Japanese, you can choose embedding models that may suit them: `google/embeddinggemma-300m`, `sentence-transformers/all-MiniLM-L6-v2` (English), and Ollama models. However, search accuracy has not been verified for documents in languages other than Japanese.
+For documents in languages other than Japanese, you can choose embedding models that may suit them: `Snowflake/snowflake-arctic-embed-l-v2.0` and `intfloat/multilingual-e5-small` (multilingual), `google/embeddinggemma-300m`, `sentence-transformers/all-MiniLM-L6-v2` (English), and Ollama models. However, search accuracy has not been verified for documents in languages other than Japanese.
 
 ### Changing the embedding model
 

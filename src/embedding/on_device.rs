@@ -40,6 +40,7 @@ pub(super) struct ModelSpec {
     /// a model is always the same files.
     revision: &'static str,
     architecture: Architecture,
+    pooling: Pooling,
     /// Put before a search query, as the model expects.
     query_prefix: &'static str,
     /// Put before a chunk, as the model expects.
@@ -57,6 +58,28 @@ pub(super) struct ModelSpec {
     pub(super) max_chunks_per_call: NonZeroUsize,
 }
 
+/// How the hidden states of a text's tokens become one vector, as the model's
+/// sentence-transformers pooling configuration gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pooling {
+    /// The mean of the hidden states of the tokens, without the padding.
+    Mean,
+    /// The hidden state of the first token, the one the tokenizer puts before
+    /// every text.
+    Cls,
+}
+
+impl Pooling {
+    /// One vector per text from `hidden` (texts, tokens, hidden), whose tokens
+    /// `mask` (texts, tokens) marks.
+    fn pool(self, hidden: &Tensor, mask: &Tensor) -> candle_core::Result<Tensor> {
+        match self {
+            Self::Mean => mean(hidden, mask),
+            Self::Cls => hidden.narrow(1, 0, 1)?.squeeze(1),
+        }
+    }
+}
+
 #[expect(clippy::expect_used)]
 const fn chunks(count: usize) -> NonZeroUsize {
     NonZeroUsize::new(count).expect("the limits below are not zero")
@@ -70,6 +93,7 @@ pub(super) fn spec(model: OnDeviceModel) -> ModelSpec {
         OnDeviceModel::RuriV3_30m => ModelSpec {
             revision: "24899e5de370b56d179604a007c0d727bf144504",
             architecture: Architecture::ModernBert,
+            pooling: Pooling::Mean,
             query_prefix: "検索クエリ: ",
             document_prefix: "検索文書: ",
             context_length: 8192,
@@ -78,6 +102,7 @@ pub(super) fn spec(model: OnDeviceModel) -> ModelSpec {
         OnDeviceModel::AllMiniLmL6V2 => ModelSpec {
             revision: "1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
             architecture: Architecture::Bert,
+            pooling: Pooling::Mean,
             query_prefix: "",
             document_prefix: "",
             context_length: 256,
@@ -88,9 +113,42 @@ pub(super) fn spec(model: OnDeviceModel) -> ModelSpec {
         OnDeviceModel::EmbeddingGemma300m => ModelSpec {
             revision: "57c266a740f537b4dc058e1b0cda161fd15afa75",
             architecture: Architecture::Gemma3Dense,
+            pooling: Pooling::Mean,
             query_prefix: "task: search result | query: ",
             document_prefix: "title: none | text: ",
             context_length: 2048,
+            max_chunks_per_call: chunks(4),
+        },
+        // https://huggingface.co/Snowflake/snowflake-arctic-embed-l-v2.0:
+        // "query: " before queries only, and the CLS token. It has no
+        // sentence_bert_config.json, so sentence-transformers takes the
+        // smaller of `max_position_embeddings` (8194) and the tokenizer's
+        // `model_max_length` (8192) as the context length.
+        // `max_chunks_per_call` is not measured for this model; it is that of
+        // the other models.
+        OnDeviceModel::SnowflakeArcticEmbedLV2 => ModelSpec {
+            revision: "ac6544c8a46e00af67e330e85a9028c66b8cfd9a",
+            architecture: Architecture::XlmRoberta,
+            pooling: Pooling::Cls,
+            query_prefix: "query: ",
+            document_prefix: "",
+            context_length: 8192,
+            max_chunks_per_call: chunks(4),
+        },
+        // https://huggingface.co/intfloat/multilingual-e5-small: "query: "
+        // before queries and "passage: " before documents, even for
+        // non-English texts. Its config.json gives `pad_token_id` 0, which is
+        // `<s>` in its tokenizer rather than `<pad>`; the attention and the
+        // mean leave out the padding, so the token it pads with does not
+        // change the vectors. `max_chunks_per_call` is not measured for this
+        // model; it is that of the other models.
+        OnDeviceModel::MultilingualE5Small => ModelSpec {
+            revision: "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+            architecture: Architecture::Bert,
+            pooling: Pooling::Mean,
+            query_prefix: "query: ",
+            document_prefix: "passage: ",
+            context_length: 512,
             max_chunks_per_call: chunks(4),
         },
     }
@@ -162,6 +220,7 @@ impl ModelPreparation for OnDevicePreparation {
 struct Runner {
     tokenizer: Tokenizer,
     encoder: Box<dyn Encoder>,
+    pooling: Pooling,
 }
 
 /// Texts split into tokens, cut to the context length.
@@ -185,6 +244,7 @@ impl Runner {
         Ok(Self {
             tokenizer: configured(tokenizer, spec.context_length, pad_id)?,
             encoder: encoder::load(spec.architecture, dir)?,
+            pooling: spec.pooling,
         })
     }
 
@@ -210,12 +270,13 @@ impl Runner {
         })
     }
 
-    /// The embedding vector of each text in `tokens`: the mean of the hidden
-    /// states of its tokens, put through the layers the model has after the
-    /// mean, and scaled to length 1.
+    /// The embedding vector of each text in `tokens`: the hidden states of its
+    /// tokens pooled as the model pools them, put through the layers the model
+    /// has after the pooling, and scaled to length 1.
     fn vectors(&self, tokens: &Tokens) -> Result<Vec<EmbeddingVector>, BoxError> {
         let hidden = self.encoder.hidden_states(&tokens.ids, &tokens.mask)?;
-        let projected = self.encoder.project(&mean(&hidden, &tokens.mask)?)?;
+        let pooled = self.pooling.pool(&hidden, &tokens.mask)?;
+        let projected = self.encoder.project(&pooled)?;
         Ok(scaled_to_length_one(&projected)?.to_vec2::<f32>()?)
     }
 
@@ -467,6 +528,7 @@ mod tests {
         ModelSpec {
             revision: "test",
             architecture: Architecture::Bert,
+            pooling: Pooling::Mean,
             query_prefix: "query: ",
             document_prefix: "doc: ",
             context_length,
@@ -480,6 +542,7 @@ mod tests {
         let runner = Runner {
             tokenizer: configured(tokenizer, context_length, PAD).unwrap(),
             encoder: Box::new(encoder.clone()),
+            pooling: Pooling::Mean,
         };
         let model = LoadedModel::with_probed_dimension(Arc::new(runner), spec(context_length))
             .await
@@ -505,6 +568,26 @@ mod tests {
         let (model, _) = model(16).await;
 
         assert_eq!(model.dimension(), 2);
+    }
+
+    #[tokio::test]
+    async fn takes_the_first_token_when_the_model_pools_by_its_cls_token() {
+        let tokenizer = Tokenizer::from_bytes(TOKENIZER).unwrap();
+        let runner = Runner {
+            tokenizer: configured(tokenizer, 16, PAD).unwrap(),
+            encoder: Box::new(Arc::new(TestEncoder::default())),
+            pooling: Pooling::Cls,
+        };
+        let model = LoadedModel::with_probed_dimension(Arc::new(runner), spec(16))
+            .await
+            .unwrap();
+
+        let embeddings = model.embed_chunks(&["a", "a b a"]).await.unwrap();
+
+        // The hidden state of [CLS], whichever tokens and padding follow.
+        let first = normalized(&[CLS as f32, 1.0]);
+        assert_close(&embeddings[0].vector, &first);
+        assert_close(&embeddings[1].vector, &first);
     }
 
     #[tokio::test]
@@ -553,6 +636,7 @@ mod tests {
         let runner = Runner {
             tokenizer: configured(tokenizer, 16, PAD).unwrap(),
             encoder: Box::new(SquaringEncoder),
+            pooling: Pooling::Mean,
         };
         let model = LoadedModel::with_probed_dimension(Arc::new(runner), spec(16))
             .await

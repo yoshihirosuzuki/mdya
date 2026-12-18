@@ -22,7 +22,7 @@ mdya covers the work up to returning search results. It has no models for rewrit
 
 The default settings are meant for Japanese documents. The default embedding model, `cl-nagoya/ruri-v3-30m`, is a Japanese model, and full-text search splits text into words with a Japanese dictionary (IPADIC).
 
-For documents in languages other than Japanese, you can choose embedding models that may suit them: `google/embeddinggemma-300m`, `sentence-transformers/all-MiniLM-L6-v2` (English), and Ollama models. However, search accuracy has not been verified for documents in languages other than Japanese ([Settings: Document language](docs/manual/en/configuration.md#document-language)).
+For documents in languages other than Japanese, you can choose embedding models that may suit them: `Snowflake/snowflake-arctic-embed-l-v2.0` and `intfloat/multilingual-e5-small` (multilingual), `google/embeddinggemma-300m`, `sentence-transformers/all-MiniLM-L6-v2` (English), and Ollama models. However, search accuracy has not been verified for documents in languages other than Japanese ([Settings: Document language](docs/manual/en/configuration.md#document-language)).
 
 ### If you used an earlier version
 

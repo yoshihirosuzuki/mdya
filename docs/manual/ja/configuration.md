@@ -45,6 +45,8 @@ mdya は、PC の次の 2 つのディレクトリに、ものを置きます。
 | `cl-nagoya/ruri-v3-30m` (既定) | 日本語のモデル |
 | `google/embeddinggemma-300m` | 利用に許可の要るモデル ([許可の要るモデル](#許可の要るモデル)) |
 | `sentence-transformers/all-MiniLM-L6-v2` | 英語のモデル |
+| `Snowflake/snowflake-arctic-embed-l-v2.0` | 多言語のモデル (約 2.3 GB) |
+| `intfloat/multilingual-e5-small` | 多言語のモデル (約 470 MB) |
 | `ollama:<モデル名>` | 埋め込みベクトルを作ることを、Ollama に任せる ([Ollama を使う](#ollama-を使う)) |
 
 Ollama のほかのモデルは、mdya が PC の上で動かします。初めて使うときに、Hugging Face からモデルを取得し、埋め込みモデルのキャッシュのディレクトリに置きます (`cl-nagoya/ruri-v3-30m` は約 150 MB)。2 回目からは、キャッシュから読みます。そのため、初めて使うときだけ、ネットワークが要ります。
@@ -56,7 +58,7 @@ Ollama のほかのモデルは、mdya が PC の上で動かします。初め�
 - 既定の埋め込みモデル `cl-nagoya/ruri-v3-30m` は、日本語のモデルです。
 - 全文検索は、日本語の辞書 (IPADIC) で語を切ります。英語の語も探せます ([コマンドの「検索する」](commands.md#検索する-mdya-search))。ほかの言語の語の切り方には、合わせていません。
 
-日本語のほかの言語の文書に使えそうな埋め込みモデルとして、`google/embeddinggemma-300m`、`sentence-transformers/all-MiniLM-L6-v2` (英語) と、Ollama のモデルを選べます。ただし、日本語のほかの言語の文書で、検索の精度は確かめていません。
+日本語のほかの言語の文書に使えそうな埋め込みモデルとして、`Snowflake/snowflake-arctic-embed-l-v2.0` と `intfloat/multilingual-e5-small` (多言語)、`google/embeddinggemma-300m`、`sentence-transformers/all-MiniLM-L6-v2` (英語) と、Ollama のモデルを選べます。ただし、日本語のほかの言語の文書で、検索の精度は確かめていません。
 
 ### 埋め込みモデルを変える
 
