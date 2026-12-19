@@ -10,7 +10,7 @@ repository = "https://github.com/yoshihirosuzuki/mdya"
 
 [package]
 name = "mdya"
-version = "0.5.0"
+version = "0.5.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
