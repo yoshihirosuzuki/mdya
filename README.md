@@ -62,7 +62,7 @@ cargo install mdya
 
 Prerequisites:
 
-- Rust 1.95 or later (the repository's `rust-toolchain.toml` sets the version)
+- Rust 1.100 or later (the repository's `rust-toolchain.toml` sets the version)
 - `protoc` (the Protocol Buffers compiler, used to build dependency crates). On macOS, `brew install protobuf`; on Linux, `apt install -y protobuf-compiler`; on Windows, `choco install protoc`
 - A network connection. During the build, the dependency crates and the Japanese dictionary for full-text search (from `https://Lindera.dev/`) are downloaded. When building without a network connection, see "Building without a network connection" below.
 

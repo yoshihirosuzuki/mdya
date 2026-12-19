@@ -28,3 +28,11 @@ allow-panic-in-tests = true
 # there too, so that the rule in Cargo.toml has no exception outside tests.
 allow-unwrap-in-consts = false
 allow-expect-in-consts = false
+
+# `result_large_err` flags a function whose `Err` variant is larger than this.
+# Since Rust 1.98, Clippy checks async functions too, and it then flagged
+# `ingest::UpdateStopped` (at least 128 bytes) and the `gateway` error types
+# `OperationError` and `GatewayError` (at least 176 bytes), whose definitions
+# did not change. The threshold is raised from the default 128 to 192 to let
+# these types through and keep the lint for larger error types.
+large-error-threshold = 192

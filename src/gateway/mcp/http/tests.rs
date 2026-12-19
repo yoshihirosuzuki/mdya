@@ -1,11 +1,6 @@
 //! Listening, the checks of the host name and the origin, and the MCP server
 //! over HTTP, driven with HTTP requests on a local port.
 
-#![expect(
-    clippy::result_large_err,
-    reason = "the operation handler returns the operations' error, as the trait does"
-)]
-
 use serde_json::{Value, json};
 
 use super::super::super::error_report::test_double::TestErrorReport;
