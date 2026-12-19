@@ -191,12 +191,80 @@ jobs:
     name: lockfile-check
     uses: ./.github/workflows/lockfile-check.yml
 
+  # mdya builds with, and asks for, the latest stable Rust. Four places name
+  # that Rust version: `channel` in `rust-toolchain.toml`, `rust-version` in
+  # `Cargo.toml`, and the build prerequisites in `README.md` and
+  # `README.ja.md`. They must name the same major.minor version. Dependabot
+  # bumps only `channel`, so its pull request with a minor bump fails this job
+  # until a commit on it updates the other three. Patch bumps pass. Runs on
+  # every change, Markdown-only ones included.
+  rust-version-check:
+    name: rust-version-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Require every place that names the Rust version to agree
+        shell: python3 {0}
+        run: |
+          import re
+          import sys
+          import tomllib
+
+          def major_minor(version):
+              return ".".join(version.split(".")[:2])
+
+          with open("rust-toolchain.toml", "rb") as f:
+              channel = tomllib.load(f)["toolchain"]["channel"]
+          with open("Cargo.toml", "rb") as f:
+              rust_version = tomllib.load(f)["workspace"]["package"]["rust-version"]
+          found = {
+              "rust-toolchain.toml (channel)": major_minor(channel),
+              "Cargo.toml (rust-version)": major_minor(rust_version),
+          }
+          # The build prerequisites run from the "Prerequisites:" line to the
+          # next heading.
+          for path, label, pattern in (
+              ("README.md", "Prerequisites:", r"^- Rust (\d+\.\d+(?:\.\d+)?) or later"),
+              ("README.ja.md", "前提:", r"^- Rust (\d+\.\d+(?:\.\d+)?) 以降"),
+          ):
+              with open(path, encoding="utf-8") as f:
+                  lines = f.read().splitlines()
+              starts = [i for i, line in enumerate(lines) if line == label]
+              if len(starts) != 1:
+                  print(f"::error file={path}::expected one '{label}' line, found {len(starts)}")
+                  sys.exit(1)
+              section = []
+              for line in lines[starts[0] + 1:]:
+                  if line.startswith("#"):
+                      break
+                  section.append(line)
+              matches = re.findall(pattern, "\n".join(section), re.MULTILINE)
+              if len(matches) != 1:
+                  print(
+                      f"::error file={path}::expected one Rust version line in "
+                      f"the build prerequisites, found {len(matches)}"
+                  )
+                  sys.exit(1)
+              found[path] = major_minor(matches[0])
+          for place, version in found.items():
+              print(f"{place}: {version}")
+          if len(set(found.values())) != 1:
+              print(
+                  "::error::these places name different Rust versions; "
+                  "make them name the same major.minor version"
+              )
+              sys.exit(1)
+
   # `always()` rather than `!cancelled()`, so that this job also runs, and
   # fails, when the run is cancelled.
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, check, cross-platform-smoke, release-workflow-check, lockfile-check]
+    needs: [changes, check, cross-platform-smoke, release-workflow-check, lockfile-check, rust-version-check]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
