@@ -248,6 +248,30 @@ fn the_cause_of_an_unknown_index_model_has_its_controls_replaced() {
 }
 
 #[test]
+fn the_full_text_search_tokenizer_and_its_rebuild() {
+    assert_eq!(
+        human_message(&Message::FtsIndexDiffers(FtsTokenizer::Ipadic)),
+        "The full-text search index was made with another tokenizer (ipadic).\nUntil you run mdya fts rebuild, full-text search splits text and queries into words with it.\n"
+    );
+    assert_eq!(
+        human_message(&Message::FtsIndexUnknown { cause: "a\nb" }),
+        "Which tokenizer the full-text search index was made with is not known: the index status could not be read.\n  cause: a\\nb\n"
+    );
+    assert_eq!(
+        human_message(&Message::FtsRebuilt(FtsRebuild::Rebuilt)),
+        "Rebuilt the full-text search index with the configured tokenizer.\n"
+    );
+    assert_eq!(
+        human_message(&Message::FtsRebuilt(FtsRebuild::AlreadyConfigured)),
+        "Nothing was rebuilt: the full-text search index was already made with the configured tokenizer.\n"
+    );
+    assert_eq!(
+        human_message(&Message::FtsRebuilt(FtsRebuild::NoDocuments)),
+        "Nothing was rebuilt: the index has no documents.\n"
+    );
+}
+
+#[test]
 fn rebuilding_and_maintaining() {
     assert_eq!(
         human_message(&Message::EmbeddingsRebuilt(1534)),

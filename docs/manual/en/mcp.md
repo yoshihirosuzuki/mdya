@@ -129,6 +129,8 @@ The MCP server keeps using the settings it had when it started. Settings changed
 
 When you change the embedding model setting, restart the server. If you do not, the server makes the embeddings of queries with the previous embedding model, and after you rebuild the embeddings with the CLI, vector search no longer returns any hits ([Some embeddings were made with another model than the configured one](errors.md#some-embeddings-were-made-with-another-model-than-the-configured-one)).
 
+When you rebuild the full-text search index with `mdya fts rebuild`, the server searches with the new full-text search index from the next search, without a restart.
+
 ## Logs
 
 The MCP server's logs go to stderr. To keep the logs in a file, redirect stderr to a file in the shell ([Settings: Logs and color](configuration.md#logs-and-color)).

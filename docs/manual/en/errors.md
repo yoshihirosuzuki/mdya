@@ -258,7 +258,7 @@ An embedding model has a fixed length of text it can take at once (the context l
 ## The index or settings cannot be read
 
 - When it happens: When the index or settings are broken and cannot be read. For example, the settings file was edited directly and its format was broken, or a disk fault broke part of the index. This also applies when maintenance ([Commands: Maintaining the index](commands.md#maintaining-the-index-mdya-optimize)) removed the state that a search in another process was reading (the index is not broken). Exit code 1. The MCP `code` is `internal`.
-- Behavior: mdya ends that operation with an error. mdya does not repair anything by itself, and does not run with default values instead. If a write operation notices this after it has started writing, what it finished writing up to then remains. However, in update, `mdya put`, `mdya embedding rebuild`, and operations that change the embedding model setting, if mdya cannot read the state of the index for the warnings or messages after it has finished the operation, it leaves the operation finished and reports that it could not read it with a warning (with a message for the operations that change the setting). In this case too, the exit code is 1.
+- Behavior: mdya ends that operation with an error. mdya does not repair anything by itself, and does not run with default values instead. If a write operation notices this after it has started writing, what it finished writing up to then remains. However, in update, `mdya put`, `mdya embedding rebuild`, and operations that change the embedding model setting or the full-text search tokenizer setting, if mdya cannot read the state of the index for the warnings or messages after it has finished the operation, it leaves the operation finished and reports that it could not read it with a warning (with a message for the operations that change the setting). In this case too, the exit code is 1.
 - How to fix:
   - If you searched during maintenance: Search again.
   - If you edited the settings file directly: Put it back into a form that can be read, for example by restoring it to how it was before the edit.
@@ -276,13 +276,13 @@ An embedding model has a fixed length of text it can take at once (the context l
 - Behavior: The operation started later ends without waiting and without doing anything. The operation in progress goes on as it is.
 - How to fix: After the operation in progress has finished, do the operation again. A write operation that stopped partway does not block the next write operation.
 
-The write operations are: adding, removing, and changing collections, update, `mdya put`, `mdya remove`, changing settings, rebuilding the embeddings, and maintaining the index. Read operations, such as search, return results without waiting, even during a write operation. At that time, documents that the write operation has finished writing appear with their new content, and documents it has not yet written appear with their previous content.
+The write operations are: adding, removing, and changing collections, update, `mdya put`, `mdya remove`, changing settings, rebuilding the embeddings, rebuilding the full-text search index, and maintaining the index. Read operations, such as search, return results without waiting, even during a write operation. At that time, documents that the write operation has finished writing appear with their new content, and documents it has not yet written appear with their previous content.
 
 ## Interruption
 
 - When it happens: When, partway through an operation, it is stopped with Ctrl+C or the like, or the computer loses power. The exit code follows the rules of the OS.
 - What remains: Documents finished writing before the stop remain in their state after writing. A document that was being written is in either its previous state or its state after writing. When a rebuild of the embeddings is stopped, the partly made embeddings are not used for search.
-- How to fix: Do the same operation again. An update without `--force` skips documents that have not changed, so it continues from where it stopped. For `mdya embedding rebuild`, rebuilding again finishes the rebuild.
+- How to fix: Do the same operation again. An update without `--force` skips documents that have not changed, so it continues from where it stopped. For `mdya embedding rebuild` and `mdya fts rebuild`, rebuilding again finishes the rebuild.
 
 ## Memory went over the limit
 

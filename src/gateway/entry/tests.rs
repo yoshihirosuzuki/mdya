@@ -237,7 +237,7 @@ fn run(args: &[&str], setup: Setup) -> Outcome {
         index: {
             let records = Arc::clone(&records);
             let record_call = record_call.clone();
-            Box::new(move |data_dir, embedding| {
+            Box::new(move |data_dir, embedding, _fts_tokenizer| {
                 record_call("index");
                 let index: Arc<dyn Index> = Arc::new(TestIndex::new());
                 records

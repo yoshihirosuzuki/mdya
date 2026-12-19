@@ -159,6 +159,8 @@ fn status(models: Vec<IndexEmbeddingModel>, dimension: Option<u64>) -> StatusOut
         collection_count: SafeInteger::new(3),
         document_count: SafeInteger::new(120),
         chunk_count: SafeInteger::new(1534),
+        configured_fts_tokenizer: "ipadic".to_owned(),
+        index_fts_tokenizer: Some("ipadic".to_owned()),
         warnings: Vec::new(),
     }
 }
@@ -178,8 +180,19 @@ fn index_model(configured: Option<bool>) -> IndexEmbeddingModel {
 fn the_status_is_one_line_an_item() {
     assert_eq!(
         human_status(&status(vec![index_model(Some(true))], Some(256))),
-        "version: mdya 1.0.0\nconfigured embedding model: cl-nagoya/ruri-v3-30m (256 dimensions)\nindex embedding model: cl-nagoya/ruri-v3-30m (256 dimensions, the configured one)\n  chunks with embeddings: 1534 (0 truncated)\nchunks without embeddings: 0\ncollections: 3\ndocuments: 120\nchunks: 1534\n"
+        "version: mdya 1.0.0\nconfigured embedding model: cl-nagoya/ruri-v3-30m (256 dimensions)\nindex embedding model: cl-nagoya/ruri-v3-30m (256 dimensions, the configured one)\n  chunks with embeddings: 1534 (0 truncated)\nchunks without embeddings: 0\ncollections: 3\ndocuments: 120\nchunks: 1534\nconfigured full-text search tokenizer: ipadic\nindex full-text search tokenizer: ipadic\n"
     );
+}
+
+#[test]
+fn the_status_says_when_the_index_has_no_full_text_search_tokenizer() {
+    let mut output = status(Vec::new(), Some(256));
+    output.configured_fts_tokenizer = "ngram".to_owned();
+    output.index_fts_tokenizer = None;
+    let text = human_status(&output);
+    assert!(text.ends_with(
+        "configured full-text search tokenizer: ngram\nindex full-text search tokenizer: none\n"
+    ));
 }
 
 #[test]
@@ -216,7 +229,7 @@ fn a_status_whose_model_dimension_could_not_be_checked_ends_with_the_warning() {
 
     assert_eq!(
         human_status(&output),
-        "version: mdya 1.0.0\nconfigured embedding model: cl-nagoya/ruri-v3-30m (dimensions unknown)\nindex embedding model: cl-nagoya/ruri-v3-30m (256 dimensions, unknown whether it is the configured one)\n  chunks with embeddings: 1534 (0 truncated)\nchunks without embeddings: 0\ncollections: 3\ndocuments: 120\nchunks: 1534\nwarning: the dimension of the configured embedding model could not be checked: the embedding model cannot be used: Ollama is not running\n"
+        "version: mdya 1.0.0\nconfigured embedding model: cl-nagoya/ruri-v3-30m (dimensions unknown)\nindex embedding model: cl-nagoya/ruri-v3-30m (256 dimensions, unknown whether it is the configured one)\n  chunks with embeddings: 1534 (0 truncated)\nchunks without embeddings: 0\ncollections: 3\ndocuments: 120\nchunks: 1534\nconfigured full-text search tokenizer: ipadic\nindex full-text search tokenizer: ipadic\nwarning: the dimension of the configured embedding model could not be checked: the embedding model cannot be used: Ollama is not running\n"
     );
 }
 
@@ -225,7 +238,9 @@ fn each_status_warning_is_a_line_of_its_own_in_order() {
     let text = human_status(&status_with_warnings(&["first", "second"]));
 
     assert!(
-        text.ends_with("chunks: 1534\nwarning: first\nwarning: second\n"),
+        text.ends_with(
+            "index full-text search tokenizer: ipadic\nwarning: first\nwarning: second\n"
+        ),
         "{text}"
     );
 }
@@ -235,7 +250,9 @@ fn a_status_warning_has_its_controls_replaced() {
     let text = human_status(&status_with_warnings(&["a\nb\u{1b}c\u{202e}d"]));
 
     assert!(
-        text.ends_with("chunks: 1534\nwarning: a\\nb\\u{1b}c\\u{202e}d\n"),
+        text.ends_with(
+            "index full-text search tokenizer: ipadic\nwarning: a\\nb\\u{1b}c\\u{202e}d\n"
+        ),
         "{text}"
     );
 }

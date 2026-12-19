@@ -19,7 +19,7 @@ use crate::gateway::write_lock::WriteLockError;
 use crate::gateway::write_lock::test_double::{LockState, TestWriteLock};
 use crate::index::test_double::{IndexCall, TestIndex};
 use crate::index::{
-    DimensionCheck, DimensionResult, IndexError, IndexStatus, ModelStatus, StatusScope,
+    DimensionCheck, DimensionResult, FtsRebuild, IndexError, IndexStatus, ModelStatus, StatusScope,
 };
 use crate::ingest::{
     Ingest, IngestError, PutInstruction, UpdateInstruction, UpdateReport, UpdateStopped,
@@ -31,8 +31,8 @@ use crate::query::{
 use crate::test_support::log_receiver::{LogRecord, capture_async};
 use crate::types::test_double::test_dir_lookup;
 use crate::types::{
-    BoxError, CollectionName, CollectionType, DocumentOutcome, EmbeddingModel, Key, Progress,
-    ProgressSink, TypeAttributes,
+    BoxError, CollectionName, CollectionType, DocumentOutcome, EmbeddingModel, FtsTokenizer, Key,
+    Progress, ProgressSink, TypeAttributes,
 };
 
 use super::super::test_double::{ProgressEvent, TestConfirmation, TestContentReader, TestProgress};
@@ -172,6 +172,7 @@ impl Doubles {
             collections: self.collections.clone(),
             query: self.query.clone(),
             ingests,
+            fts_tokenizer: FtsTokenizer::Ipadic,
             create_embedding: {
                 let created = Arc::clone(&self.created_embeddings);
                 Arc::new(move |settings| {
@@ -1563,16 +1564,21 @@ async fn the_status_is_the_whole_index_compared_with_the_configured_model() {
             collection_count: SafeInteger::new(2),
             document_count: SafeInteger::new(7),
             chunk_count: SafeInteger::new(35),
+            configured_fts_tokenizer: "ipadic".to_owned(),
+            index_fts_tokenizer: None,
             warnings: Vec::new(),
         }
     );
     assert_eq!(
         doubles.index.calls(),
-        [IndexCall::Status {
-            scope: StatusScope::All,
-            compared_model_name: "all-minilm".to_owned(),
-            check: DimensionCheck::Always,
-        }]
+        [
+            IndexCall::Status {
+                scope: StatusScope::All,
+                compared_model_name: "all-minilm".to_owned(),
+                check: DimensionCheck::Always,
+            },
+            IndexCall::FtsTokenizer,
+        ]
     );
     assert_eq!(doubles.collections.calls(), [CollectionsCall::List]);
     assert_eq!(lock.state(), LockState::default());
@@ -2931,6 +2937,7 @@ fn config_changing(before: serde_json::Value, after: serde_json::Value) -> TestC
         };
         let name = match name.as_str() {
             "embedding.model" => SettingName::EmbeddingModel,
+            "fts.tokenizer" => SettingName::FtsTokenizer,
             _ => SettingName::GetCliLimitBytes,
         };
         Ok(SettingChange {
@@ -3105,6 +3112,127 @@ async fn a_status_that_cannot_be_read_after_changing_the_model_is_returned_witho
         Some(Err(IndexError::RebuildIncomplete))
     ));
     assert_eq!(logs, []);
+}
+
+/// Doubles whose config changes the tokenizer to `ngram`, and whose index
+/// answers `differing` when asked for the tokenizer of its full-text search
+/// index that differs from a given one.
+fn changing_the_tokenizer_with_the_index_at(
+    differing: impl Fn(FtsTokenizer) -> Result<Option<FtsTokenizer>, IndexError> + Send + Sync + 'static,
+) -> Doubles {
+    let config = config_changing(serde_json::json!("ipadic"), serde_json::json!("ngram"));
+    let config = config.on_current(|| {
+        Ok(Settings {
+            fts_tokenizer: FtsTokenizer::Ngram,
+            ..TestConfig::default_settings()
+        })
+    });
+    Doubles::new()
+        .config(config)
+        .index(TestIndex::new().on_fts_tokenizer_differing_from(differing))
+}
+
+#[tokio::test]
+async fn changing_the_tokenizer_asks_the_index_about_the_new_setting_and_answers_it() {
+    let doubles = changing_the_tokenizer_with_the_index_at(|_| Ok(Some(FtsTokenizer::Ipadic)));
+
+    let outcome = doubles
+        .operations()
+        .change_setting(set("fts.tokenizer", "ngram"))
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        outcome.fts_index_differs,
+        Some(Ok(Some(FtsTokenizer::Ipadic)))
+    ));
+    assert!(outcome.index_status.is_none());
+    assert_eq!(
+        doubles.index.calls(),
+        [IndexCall::FtsTokenizerDifferingFrom(FtsTokenizer::Ngram)]
+    );
+}
+
+#[tokio::test]
+async fn changing_the_tokenizer_answers_none_when_the_index_has_no_other_tokenizer() {
+    let doubles = changing_the_tokenizer_with_the_index_at(|_| Ok(None));
+
+    let outcome = doubles
+        .operations()
+        .change_setting(set("fts.tokenizer", "ngram"))
+        .await
+        .unwrap();
+
+    assert!(matches!(outcome.fts_index_differs, Some(Ok(None))));
+}
+
+#[tokio::test]
+async fn changing_the_tokenizer_keeps_the_change_when_the_index_cannot_be_read() {
+    let doubles = changing_the_tokenizer_with_the_index_at(|_| Err(IndexError::RebuildIncomplete));
+
+    let outcome = doubles
+        .operations()
+        .change_setting(set("fts.tokenizer", "ngram"))
+        .await
+        .unwrap();
+
+    assert_eq!(outcome.change.name, SettingName::FtsTokenizer);
+    assert!(matches!(
+        outcome.fts_index_differs,
+        Some(Err(IndexError::RebuildIncomplete))
+    ));
+    assert_eq!(outcome.anomalies(), [OutcomeAnomaly::StatusUnreadable]);
+}
+
+#[tokio::test]
+async fn rebuilding_the_full_text_search_index_takes_the_write_lock_and_answers_the_index() {
+    let lock = Arc::new(TestWriteLock::new());
+    let doubles = Doubles::new()
+        .index(TestIndex::new().on_rebuild_fts(|| Ok(FtsRebuild::AlreadyConfigured)))
+        .write_lock(Arc::clone(&lock));
+
+    let rebuilt = doubles.operations().rebuild_fts().await.unwrap();
+
+    assert_eq!(rebuilt, FtsRebuild::AlreadyConfigured);
+    assert_eq!(doubles.index.calls(), [IndexCall::RebuildFts]);
+    assert_eq!(
+        lock.state(),
+        LockState {
+            acquired: 1,
+            held: false
+        }
+    );
+}
+
+#[tokio::test]
+async fn rebuilding_the_full_text_search_index_while_another_write_is_in_progress_does_nothing() {
+    let doubles = Doubles::new().write_lock(Arc::new(
+        TestWriteLock::new().on_try_acquire(|| Err(WriteLockError::InProgress)),
+    ));
+
+    let error = doubles.operations().rebuild_fts().await.unwrap_err();
+
+    assert!(matches!(
+        error,
+        OperationError::WriteLock(WriteLockError::InProgress)
+    ));
+    assert_eq!(doubles.index.calls(), []);
+}
+
+#[tokio::test]
+async fn a_failed_rebuild_of_the_full_text_search_index_returns_the_index_error() {
+    let doubles = Doubles::new()
+        .index(TestIndex::new().on_rebuild_fts(|| Err(IndexError::RebuildIncomplete)));
+
+    let error = doubles.operations().rebuild_fts().await.unwrap_err();
+
+    assert!(matches!(
+        error,
+        OperationError::Index {
+            source: IndexError::RebuildIncomplete,
+            ..
+        }
+    ));
 }
 
 #[tokio::test]
