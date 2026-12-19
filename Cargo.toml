@@ -110,7 +110,7 @@ lancedb = { version = "=0.41.0", default-features = false }
 # built with. mdya uses the last two only for this pin. Move all three
 # together with the lindera version that lance's tokenizer requires.
 lindera = { version = "=3.0.7", default-features = false, features = ["embed-ipadic"] }
-lindera-dictionary = { version = "=3.0.7", default-features = false }
+lindera-dictionary = { version = "=4.0.0", default-features = false }
 lindera-ipadic = { version = "=3.0.7", default-features = false }
 # How much memory this process has resident, for `watchdog`, on each of the
 # operating systems, without `unsafe` in mdya. With `always_use_statm`, Linux

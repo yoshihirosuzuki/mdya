@@ -3990,7 +3990,7 @@ dependencies = [
  "csv",
  "daachorse 2.1.1",
  "kanaria",
- "lindera-dictionary",
+ "lindera-dictionary 3.0.7",
  "lindera-ipadic",
  "log",
  "once_cell",
@@ -4041,6 +4041,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "lindera-dictionary"
+version = "4.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ee9be0de7cbe3f2764b9e7f6715243958e43140703114acdcae8be2b2e6f24d"
+dependencies = [
+ "anyhow",
+ "byteorder",
+ "csv",
+ "daachorse 2.1.1",
+ "derive_builder",
+ "encoding_rs",
+ "encoding_rs_io",
+ "glob",
+ "log",
+ "num_cpus",
+ "once_cell",
+ "regex",
+ "rkyv",
+ "serde",
+ "serde_json",
+ "strum",
+ "strum_macros",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "lindera-ipadic"
 version = "3.0.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4049,7 +4075,7 @@ dependencies = [
  "anyhow",
  "byteorder",
  "csv",
- "lindera-dictionary",
+ "lindera-dictionary 3.0.7",
  "serde_json",
  "tokio",
 ]
@@ -4209,7 +4235,7 @@ dependencies = [
  "lancedb",
  "libc",
  "lindera",
- "lindera-dictionary",
+ "lindera-dictionary 4.0.0",
  "lindera-ipadic",
  "memory-stats",
  "nu-ansi-term",
