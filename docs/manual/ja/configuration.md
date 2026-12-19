@@ -46,6 +46,8 @@ mdya は、PC の次の 2 つのディレクトリに、ものを置きます。
 | `cl-nagoya/ruri-v3-30m` (既定) | 日本語のモデル |
 | `google/embeddinggemma-300m` | 利用に許可の要るモデル ([許可の要るモデル](#許可の要るモデル)) |
 | `sentence-transformers/all-MiniLM-L6-v2` | 英語のモデル |
+| `Snowflake/snowflake-arctic-embed-l-v2.0` | 多言語のモデル (約 2.3 GB) |
+| `intfloat/multilingual-e5-small` | 多言語のモデル (約 470 MB) |
 | `ollama:<モデル名>` | 埋め込みベクトルを作ることを、Ollama に任せる ([Ollama を使う](#ollama-を使う)) |
 
 Ollama のほかのモデルは、mdya が PC の上で動かします。初めて使うときに、Hugging Face からモデルを取得し、埋め込みモデルのキャッシュのディレクトリに置きます (`cl-nagoya/ruri-v3-30m` は約 150 MB)。2 回目からは、キャッシュから読みます。そのため、初めて使うときだけ、ネットワークが要ります。
@@ -57,7 +59,7 @@ Ollama のほかのモデルは、mdya が PC の上で動かします。初め�
 - 既定の埋め込みモデル `cl-nagoya/ruri-v3-30m` は、日本語のモデルです。
 - 全文検索は、既定では、日本語の辞書 (IPADIC) で語を切ります。英語の語も探せます ([コマンドの「検索する」](commands.md#検索する-mdya-search))。ほかの言語の語の切り方には、合わせていません。
 
-日本語のほかの言語の文書に使えそうな埋め込みモデルとして、`google/embeddinggemma-300m`、`sentence-transformers/all-MiniLM-L6-v2` (英語) と、Ollama のモデルを選べます。全文検索では、辞書を使わない語の切り方 `ngram` を選べます ([全文検索の語の切り方](#全文検索の語の切り方))。ただし、日本語のほかの言語の文書で、検索の精度は確かめていません。
+日本語のほかの言語の文書に使えそうな埋め込みモデルとして、`Snowflake/snowflake-arctic-embed-l-v2.0` と `intfloat/multilingual-e5-small` (多言語)、`google/embeddinggemma-300m`、`sentence-transformers/all-MiniLM-L6-v2` (英語) と、Ollama のモデルを選べます。全文検索では、辞書を使わない語の切り方 `ngram` を選べます ([全文検索の語の切り方](#全文検索の語の切り方))。ただし、日本語のほかの言語の文書で、検索の精度は確かめていません。
 
 ### 埋め込みモデルを変える
 
@@ -126,6 +128,14 @@ mdya は、自分のメモリ使用量 (常駐するメモリの量) を監視�
 |---|---|
 | 取り込み (`mdya update --all`) | 1172.5〜1210.9 MB |
 | 埋め込みベクトルの作り直し (`mdya embedding rebuild --force`) | 1092.2〜1165.3 MB |
+
+多言語のモデルは、既定のモデルより、多くのメモリと時間を使います。次の表は、同じ PC で、既定の値のまま測ったものです。文書は、この説明書の英語と日本語のファイル (Markdown 12 ファイル、398 chunk) です。埋め込みベクトルの作り直しは、`embedding.model` を既定のモデルから変えたあとに行いました。ほかのプログラムも同時に動いていたので、時間は目安です。
+
+| 埋め込みモデル | 取り込み: 時間、メモリ使用量の最大 | 埋め込みベクトルの作り直し: 時間、メモリ使用量の最大 |
+|---|---|---|
+| `cl-nagoya/ruri-v3-30m` | 約 7 秒、約 1.1 GB | |
+| `intfloat/multilingual-e5-small` | 約 17 秒、約 2.6 GB | 約 20 秒、約 2.5 GB |
+| `Snowflake/snowflake-arctic-embed-l-v2.0` | 約 2.7 分、約 4.5 GB | 約 3 分、約 5.1 GB |
 
 ### メモリの上限を超えたとき
 

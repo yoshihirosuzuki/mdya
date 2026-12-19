@@ -6,7 +6,7 @@ use std::path::Path;
 
 use candle_core::{DType, Device, Tensor};
 use candle_nn::{Linear, Module, VarBuilder};
-use candle_transformers::models::{bert, modernbert};
+use candle_transformers::models::{bert, modernbert, xlm_roberta};
 
 use crate::types::BoxError;
 
@@ -18,10 +18,11 @@ pub(super) trait Encoder: Send + Sync {
     /// token and 0 for padding. Returns `f32`, shaped (texts, tokens, hidden).
     fn hidden_states(&self, ids: &Tensor, mask: &Tensor) -> candle_core::Result<Tensor>;
 
-    /// Applies the layers that the model's pipeline puts after the mean of the
-    /// hidden states, if it has any. `means` is `f32`, shaped (texts, hidden).
-    fn project(&self, means: &Tensor) -> candle_core::Result<Tensor> {
-        Ok(means.clone())
+    /// Applies the layers that the model's pipeline puts after pooling the
+    /// hidden states, if it has any. `pooled` is `f32`, shaped (texts,
+    /// hidden).
+    fn project(&self, pooled: &Tensor) -> candle_core::Result<Tensor> {
+        Ok(pooled.clone())
     }
 }
 
@@ -30,6 +31,9 @@ pub(super) trait Encoder: Send + Sync {
 pub(super) enum Architecture {
     ModernBert,
     Bert,
+    /// XLM-RoBERTa: BERT whose positions are counted from after the padding
+    /// token's id, and skip the padding.
+    XlmRoberta,
     /// Gemma 3 with attention both ways, followed after the mean by the two
     /// dense layers of embeddinggemma's pipeline.
     Gemma3Dense,
@@ -39,7 +43,7 @@ pub(super) enum Architecture {
 /// `config.json` and `model.safetensors`.
 pub(super) fn extra_files(architecture: Architecture) -> &'static [&'static str] {
     match architecture {
-        Architecture::ModernBert | Architecture::Bert => &[],
+        Architecture::ModernBert | Architecture::Bert | Architecture::XlmRoberta => &[],
         Architecture::Gemma3Dense => &DENSE_FILES,
     }
 }
@@ -70,6 +74,12 @@ pub(super) fn load(architecture: Architecture, dir: &Path) -> Result<Box<dyn Enc
             let weights = VarBuilder::from_tensors(tensors, DType::F32, &Device::Cpu);
             let model = bert::BertModel::load(weights, &config)?;
             Ok(Box::new(BertEncoder(model)))
+        }
+        Architecture::XlmRoberta => {
+            let config: xlm_roberta::Config = serde_json::from_slice(&config)?;
+            let weights = VarBuilder::from_tensors(tensors, DType::F32, &Device::Cpu);
+            let model = xlm_roberta::XLMRobertaModel::new(&config, weights)?;
+            Ok(Box::new(XlmRobertaEncoder(model)))
         }
         Architecture::Gemma3Dense => {
             let config: gemma3::Config = serde_json::from_slice(&config)?;
@@ -107,6 +117,16 @@ impl Encoder for BertEncoder {
         // Every token is in the first (and only) segment.
         let token_type_ids = ids.zeros_like()?;
         self.0.forward(ids, &token_type_ids, Some(mask))
+    }
+}
+
+struct XlmRobertaEncoder(xlm_roberta::XLMRobertaModel);
+
+impl Encoder for XlmRobertaEncoder {
+    fn hidden_states(&self, ids: &Tensor, mask: &Tensor) -> candle_core::Result<Tensor> {
+        // Every token is in the first (and only) segment.
+        let token_type_ids = ids.zeros_like()?;
+        self.0.forward(ids, mask, &token_type_ids, None, None, None)
     }
 }
 

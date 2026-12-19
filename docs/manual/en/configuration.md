@@ -46,6 +46,8 @@ You can choose from the following embedding models.
 | `cl-nagoya/ruri-v3-30m` (default) | A Japanese-language model |
 | `google/embeddinggemma-300m` | A model that you need permission to use ([Gated models](#gated-models)) |
 | `sentence-transformers/all-MiniLM-L6-v2` | An English-language model |
+| `Snowflake/snowflake-arctic-embed-l-v2.0` | A multilingual model (about 2.3 GB) |
+| `intfloat/multilingual-e5-small` | A multilingual model (about 470 MB) |
 | `ollama:<model name>` | Leaves making the embeddings to Ollama ([Using Ollama](#using-ollama)) |
 
 mdya runs the models other than Ollama's on your computer. The first time a model is used, mdya downloads it from Hugging Face and puts it in the embedding model cache directory (`cl-nagoya/ruri-v3-30m` is about 150 MB). From the second time on, mdya reads it from the cache. So a network connection is needed only the first time a model is used.
@@ -57,7 +59,7 @@ The default settings are meant for Japanese documents.
 - The default embedding model, `cl-nagoya/ruri-v3-30m`, is a Japanese-language model.
 - By default, full-text search splits text into words with a Japanese dictionary (IPADIC). You can also search for English words ([Commands: Searching](commands.md#searching-mdya-search)). It is not adapted to how words are split in other languages.
 
-For documents in languages other than Japanese, you can choose embedding models that may suit them: `google/embeddinggemma-300m`, `sentence-transformers/all-MiniLM-L6-v2` (English), and Ollama models. For full-text search, you can choose the `ngram` tokenizer, which does not use a dictionary ([Full-text search tokenizer](#full-text-search-tokenizer)). However, search accuracy has not been verified for documents in languages other than Japanese.
+For documents in languages other than Japanese, you can choose embedding models that may suit them: `Snowflake/snowflake-arctic-embed-l-v2.0` and `intfloat/multilingual-e5-small` (multilingual), `google/embeddinggemma-300m`, `sentence-transformers/all-MiniLM-L6-v2` (English), and Ollama models. For full-text search, you can choose the `ngram` tokenizer, which does not use a dictionary ([Full-text search tokenizer](#full-text-search-tokenizer)). However, search accuracy has not been verified for documents in languages other than Japanese.
 
 ### Changing the embedding model
 
@@ -126,6 +128,14 @@ This is one example measured with the default values (parallelism 8, memory limi
 |---|---|
 | Ingestion (`mdya update --all`) | 1172.5–1210.9 MB |
 | Rebuilding the embeddings (`mdya embedding rebuild --force`) | 1092.2–1165.3 MB |
+
+The multilingual models use more memory and take longer than the default model. The table below was measured on the same computer, with the default values. The documents were the English and Japanese files of this manual (12 Markdown files, 398 chunks). The embeddings were rebuilt after changing `embedding.model` from the default model. Other programs were running at the same time, so the times are rough.
+
+| Embedding model | Ingestion: time, peak memory usage | Rebuilding the embeddings: time, peak memory usage |
+|---|---|---|
+| `cl-nagoya/ruri-v3-30m` | about 7 seconds, about 1.1 GB | |
+| `intfloat/multilingual-e5-small` | about 17 seconds, about 2.6 GB | about 20 seconds, about 2.5 GB |
+| `Snowflake/snowflake-arctic-embed-l-v2.0` | about 2.7 minutes, about 4.5 GB | about 3 minutes, about 5.1 GB |
 
 ### When memory goes over the limit
 

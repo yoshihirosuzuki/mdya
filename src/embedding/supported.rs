@@ -31,13 +31,17 @@ pub(super) enum OnDeviceModel {
     RuriV3_30m,
     EmbeddingGemma300m,
     AllMiniLmL6V2,
+    SnowflakeArcticEmbedLV2,
+    MultilingualE5Small,
 }
 
 impl OnDeviceModel {
-    const ALL: [Self; 3] = [
+    const ALL: [Self; 5] = [
         Self::RuriV3_30m,
         Self::EmbeddingGemma300m,
         Self::AllMiniLmL6V2,
+        Self::SnowflakeArcticEmbedLV2,
+        Self::MultilingualE5Small,
     ];
 
     /// The Hugging Face repository, which is also the setting's value.
@@ -46,6 +50,8 @@ impl OnDeviceModel {
             Self::RuriV3_30m => "cl-nagoya/ruri-v3-30m",
             Self::EmbeddingGemma300m => "google/embeddinggemma-300m",
             Self::AllMiniLmL6V2 => "sentence-transformers/all-MiniLM-L6-v2",
+            Self::SnowflakeArcticEmbedLV2 => "Snowflake/snowflake-arctic-embed-l-v2.0",
+            Self::MultilingualE5Small => "intfloat/multilingual-e5-small",
         }
     }
 
@@ -92,6 +98,14 @@ mod tests {
                 "sentence-transformers/all-MiniLM-L6-v2",
                 OnDeviceModel::AllMiniLmL6V2,
             ),
+            (
+                "Snowflake/snowflake-arctic-embed-l-v2.0",
+                OnDeviceModel::SnowflakeArcticEmbedLV2,
+            ),
+            (
+                "intfloat/multilingual-e5-small",
+                OnDeviceModel::MultilingualE5Small,
+            ),
         ] {
             assert_eq!(
                 SupportedModel::from_setting(setting),
@@ -127,6 +141,8 @@ mod tests {
             "CL-NAGOYA/RURI-V3-30M",
             "ruri-v3-30m",
             "google/embeddinggemma-300m-qat",
+            "snowflake/snowflake-arctic-embed-l-v2.0",
+            "intfloat/multilingual-e5-small ",
         ] {
             assert_eq!(SupportedModel::from_setting(setting), None, "{setting:?}");
         }
