@@ -1,8 +1,3 @@
-#![expect(
-    clippy::result_large_err,
-    reason = "the operation handlers return the operations' error, as the trait does"
-)]
-
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::net::SocketAddr;
