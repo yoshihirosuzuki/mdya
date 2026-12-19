@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-19
+
 ### Added
 
 - The `fts.tokenizer` setting chooses how full-text search splits text and queries into words: `ipadic` (the default, a Japanese dictionary) or `ngram` (runs of 2 and 3 characters, without a dictionary). Changing it does not change the full-text search index of an index that has documents. `mdya fts rebuild` rebuilds the full-text search index with the configured tokenizer, without ingesting the documents again.
@@ -249,7 +251,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - MCP server (`mdya mcp`) exposing `search_fts`, `search_vector`, and `search_hybrid` over stdio and streamable HTTP.
 - Prebuilt binaries and `curl | sh` / `irm | iex` installers for macOS (Apple Silicon, Intel), Linux (x86_64, aarch64), and Windows (x86_64).
 
-[Unreleased]: https://github.com/yoshihirosuzuki/mdya/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/yoshihirosuzuki/mdya/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/yoshihirosuzuki/mdya/releases/tag/v0.5.1
 [0.5.0]: https://github.com/yoshihirosuzuki/mdya/releases/tag/v0.5.0
 [0.4.3]: https://github.com/yoshihirosuzuki/mdya/releases/tag/v0.4.3
 [0.4.2]: https://github.com/yoshihirosuzuki/mdya/releases/tag/v0.4.2
