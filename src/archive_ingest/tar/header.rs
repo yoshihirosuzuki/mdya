@@ -78,7 +78,7 @@ impl Header {
 
 /// The slots of one run of `struct sparse`, each 12 + 12 bytes.
 pub(super) fn slots(bytes: &[u8]) -> impl Iterator<Item = SparseSlot<'_>> {
-    bytes.chunks_exact(24).map(|slot| slot.split_at(12))
+    bytes.as_chunks::<24>().0.iter().map(|slot| slot.split_at(12))
 }
 
 fn until_nul(field: &[u8]) -> &[u8] {

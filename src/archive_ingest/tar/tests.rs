@@ -837,7 +837,7 @@ fn a_regular_item_whose_size_is_not_a_number_is_unreadable() {
 
 #[test]
 fn a_prefix_header_whose_size_is_not_a_number_is_unreadable() {
-    for typeflag in [b'L', b'K', b'x', b'X', b'g'] {
+    for typeflag in *b"LKxXg" {
         let block = with_size_field(header(b"x", typeflag, 0), b"zzzzzzzzzzz\0");
 
         assert_unreadable(&tar_of(&[block]), "size");
