@@ -831,10 +831,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
- "js-sys",
  "num-traits",
  "serde",
- "wasm-bindgen",
  "windows-link 0.2.1",
 ]
 
@@ -6621,20 +6619,20 @@ checksum = "e6c10cbfd80a3a0b11f39fc9b0c5b4cd4560114c50e643ddf115f1e23fbe865d"
 
 [[package]]
 name = "unpdf"
-version = "0.54.0"
+version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bcef494a3957fe9f297e942f9953ae76665ba0408be89545a6baa54f4a3490e3"
+checksum = "6ce4ca18d56aea612f0fde90ed6752ae06e8d6f6877660fd8ce697dccfdf986b"
 dependencies = [
  "aes",
  "cbc",
  "chardetng",
- "chrono",
  "crc32fast",
  "crossbeam-channel",
  "encoding_rs",
  "flate2",
  "hayro-ccitt 0.3.0",
  "hayro-jbig2",
+ "jiff 1.1.1",
  "log",
  "md-5",
  "rayon",
