@@ -6962,6 +6962,41 @@ async fn the_first_registration_indexes_with_the_configured_tokenizer() {
 }
 
 #[tokio::test]
+async fn the_tokenizer_differing_from_another_is_the_one_the_index_was_made_with() {
+    prepare_full_text_search().await;
+    let (_data_dir, index) =
+        index_with(embedding_of(MODEL_NAME, 8), &Arc::new(TestHooks::default()));
+    let index = index.with_fts_tokenizer(FtsTokenizer::Ngram);
+    let differing_from =
+        async |tokenizer| index.fts_tokenizer_differing_from(tokenizer).await.unwrap();
+    assert_eq!(differing_from(FtsTokenizer::Ipadic).await, None);
+
+    register(&index, &document("zh.md", CHINESE_BODY))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        differing_from(FtsTokenizer::Ipadic).await,
+        Some(FtsTokenizer::Ngram)
+    );
+    assert_eq!(differing_from(FtsTokenizer::Ngram).await, None);
+}
+
+#[tokio::test]
+async fn the_tokenizer_differing_from_another_is_an_error_when_the_index_cannot_be_read() {
+    let hooks = Arc::new(TestHooks::default());
+    let (data_dir, index) = index_with(embedding_of(MODEL_NAME, 8), &hooks);
+    std::fs::create_dir(data_dir.path().join("lancedb")).unwrap();
+    hooks.plan(LanceCall::Connect, Plan::Fail);
+
+    let result = index
+        .fts_tokenizer_differing_from(FtsTokenizer::Ipadic)
+        .await;
+
+    assert!(matches!(result, Err(IndexError::CannotRead { .. })));
+}
+
+#[tokio::test]
 async fn emptied_tables_take_the_newly_configured_tokenizer_at_the_next_registration() {
     prepare_full_text_search().await;
     let hooks = Arc::new(TestHooks::default());

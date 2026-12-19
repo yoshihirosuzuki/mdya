@@ -33,13 +33,16 @@ type RebuildFn = dyn Fn(bool, usize, &dyn ProgressSink) -> Result<u64, IndexErro
 type TablesFn = dyn Fn() -> Result<Option<QueryTables>, IndexError> + Send + Sync;
 type UnitFn = dyn Fn() -> Result<(), IndexError> + Send + Sync;
 type FtsTokenizerFn = dyn Fn() -> Result<Option<FtsTokenizer>, IndexError> + Send + Sync;
+type FtsTokenizerDifferingFn =
+    dyn Fn(FtsTokenizer) -> Result<Option<FtsTokenizer>, IndexError> + Send + Sync;
 type RebuildFtsFn = dyn Fn() -> Result<FtsRebuild, IndexError> + Send + Sync;
 
 /// Answers every function from a handler and records every call. The default
 /// handlers stand for an empty index that accepts everything: each document
 /// of `register_stream` is `Added`, the deletes delete nothing, `has_document`
-/// is false, the counts and the status are empty, `tables_for_query` and
-/// `fts_tokenizer` are `None`, `rebuild_fts` finds no documents, and
+/// is false, the counts and the status are empty, `tables_for_query`,
+/// `fts_tokenizer` and `fts_tokenizer_differing_from` are `None`,
+/// `rebuild_fts` finds no documents, and
 /// `maintain` and `check_ingestable` succeed. Replace a handler
 /// with the `on_*` function of the same name. `on_register` answers for each
 /// document of the stream, and `register_stream` records each as one
@@ -56,6 +59,7 @@ pub(crate) struct TestIndex {
     maintain: Box<UnitFn>,
     check_ingestable: Box<UnitFn>,
     fts_tokenizer: Box<FtsTokenizerFn>,
+    fts_tokenizer_differing_from: Box<FtsTokenizerDifferingFn>,
     rebuild_fts: Box<RebuildFtsFn>,
     calls: Mutex<Vec<IndexCall>>,
 }
@@ -85,6 +89,7 @@ pub(crate) enum IndexCall {
     Maintain,
     CheckIngestable,
     FtsTokenizer,
+    FtsTokenizerDifferingFrom(FtsTokenizer),
     RebuildFts,
 }
 
@@ -102,6 +107,7 @@ impl TestIndex {
             maintain: Box::new(|| Ok(())),
             check_ingestable: Box::new(|| Ok(())),
             fts_tokenizer: Box::new(|| Ok(None)),
+            fts_tokenizer_differing_from: Box::new(|_| Ok(None)),
             rebuild_fts: Box::new(|| Ok(FtsRebuild::NoDocuments)),
             calls: Mutex::new(Vec::new()),
         }
@@ -112,6 +118,17 @@ impl TestIndex {
         handler: impl Fn() -> Result<Option<FtsTokenizer>, IndexError> + Send + Sync + 'static,
     ) -> Self {
         self.fts_tokenizer = Box::new(handler);
+        self
+    }
+
+    pub(crate) fn on_fts_tokenizer_differing_from(
+        mut self,
+        handler: impl Fn(FtsTokenizer) -> Result<Option<FtsTokenizer>, IndexError>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        self.fts_tokenizer_differing_from = Box::new(handler);
         self
     }
 
@@ -331,6 +348,14 @@ impl Index for TestIndex {
     async fn fts_tokenizer(&self) -> Result<Option<FtsTokenizer>, IndexError> {
         self.record(IndexCall::FtsTokenizer);
         (self.fts_tokenizer)()
+    }
+
+    async fn fts_tokenizer_differing_from(
+        &self,
+        compare_with: FtsTokenizer,
+    ) -> Result<Option<FtsTokenizer>, IndexError> {
+        self.record(IndexCall::FtsTokenizerDifferingFrom(compare_with));
+        (self.fts_tokenizer_differing_from)(compare_with)
     }
 
     async fn rebuild_fts(&self) -> Result<FtsRebuild, IndexError> {

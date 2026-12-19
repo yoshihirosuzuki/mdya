@@ -260,6 +260,13 @@ pub trait Index: Send + Sync {
     /// The tokenizer the full-text search indexes were made with; `None` when
     /// the index has no documents.
     async fn fts_tokenizer(&self) -> Result<Option<FtsTokenizer>, IndexError>;
+    /// The tokenizer the full-text search indexes were made with, when it is
+    /// not `compare_with`; `None` when it is, or when the index has no
+    /// documents.
+    async fn fts_tokenizer_differing_from(
+        &self,
+        compare_with: FtsTokenizer,
+    ) -> Result<Option<FtsTokenizer>, IndexError>;
     /// Makes the full-text search indexes again with the configured
     /// tokenizer, unless they were made with it or the index has no
     /// documents. Each table's index is replaced in one commit, once the new
@@ -2749,6 +2756,14 @@ impl Index for LanceDbIndex {
         result
     }
 
+    async fn fts_tokenizer_differing_from(
+        &self,
+        compare_with: FtsTokenizer,
+    ) -> Result<Option<FtsTokenizer>, IndexError> {
+        let indexed = self.fts_tokenizer().await?;
+        Ok(indexed.filter(|indexed| *indexed != compare_with))
+    }
+
     async fn rebuild_fts(&self) -> Result<FtsRebuild, IndexError> {
         let _writing = self.writing.lock().await;
         let result = self.rebuild_full_text_indexes().await;
@@ -3559,7 +3574,7 @@ impl Store {
     /// even if it does steps that a stopped rebuild left.
     async fn retokenize(&self, tables: &Tables) -> Result<FtsRebuild, IndexError> {
         let target = self.fts_tokenizer;
-        let other = target.other();
+        let other = other_than(target);
         let before = FtsIndexes::of(&tables.document, TableName::Document).await?;
         let before = before.own_tokenizer();
         let chunk_then_document = [
@@ -3981,6 +3996,15 @@ impl FtsIndexes {
 /// on.
 fn normalized_column(name: TableName) -> &'static str {
     fts_column(name, FtsTokenizer::Ngram)
+}
+
+/// The tokenizer that is not `tokenizer`: the one whose full-text search
+/// index a rebuild to `tokenizer` drops.
+fn other_than(tokenizer: FtsTokenizer) -> FtsTokenizer {
+    match tokenizer {
+        FtsTokenizer::Ipadic => FtsTokenizer::Ngram,
+        FtsTokenizer::Ngram => FtsTokenizer::Ipadic,
+    }
 }
 
 fn normalized_field(name: TableName) -> Field {

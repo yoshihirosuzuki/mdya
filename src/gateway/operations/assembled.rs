@@ -1016,10 +1016,10 @@ impl Operations for AssembledOperations {
 }
 
 impl AssembledOperations {
-    /// After the full-text search tokenizer setting changed: the tokenizer
-    /// the full-text search index was made with, if it differs from the new
-    /// setting, or why it could not be read. The setting stays changed when
-    /// the settings cannot be read now.
+    /// After the full-text search tokenizer setting changed: what `index`
+    /// answers for the new setting, the tokenizer the full-text search index
+    /// was made with if it differs, or why it could not be read. The setting
+    /// stays changed when the settings cannot be read now.
     async fn fts_index_differs(
         &self,
     ) -> Result<Result<Option<FtsTokenizer>, IndexError>, OperationError> {
@@ -1029,7 +1029,10 @@ impl AssembledOperations {
             .current()
             .await
             .map_err(OperationError::Config)?;
-        let indexed = self.parts.index.fts_tokenizer().await;
-        Ok(indexed.map(|indexed| indexed.filter(|indexed| *indexed != settings.fts_tokenizer)))
+        Ok(self
+            .parts
+            .index
+            .fts_tokenizer_differing_from(settings.fts_tokenizer)
+            .await)
     }
 }

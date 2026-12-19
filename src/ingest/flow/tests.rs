@@ -345,6 +345,13 @@ impl Index for GatedIndex {
         unimplemented!()
     }
 
+    async fn fts_tokenizer_differing_from(
+        &self,
+        _: crate::types::FtsTokenizer,
+    ) -> Result<Option<crate::types::FtsTokenizer>, IndexError> {
+        unimplemented!()
+    }
+
     async fn rebuild_fts(&self) -> Result<crate::index::FtsRebuild, IndexError> {
         unimplemented!()
     }

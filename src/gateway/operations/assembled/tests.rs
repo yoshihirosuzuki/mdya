@@ -3115,9 +3115,10 @@ async fn a_status_that_cannot_be_read_after_changing_the_model_is_returned_witho
 }
 
 /// Doubles whose config changes the tokenizer to `ngram`, and whose index
-/// answers `indexed` for the tokenizer of its full-text search index.
+/// answers `differing` when asked for the tokenizer of its full-text search
+/// index that differs from a given one.
 fn changing_the_tokenizer_with_the_index_at(
-    indexed: impl Fn() -> Result<Option<FtsTokenizer>, IndexError> + Send + Sync + 'static,
+    differing: impl Fn(FtsTokenizer) -> Result<Option<FtsTokenizer>, IndexError> + Send + Sync + 'static,
 ) -> Doubles {
     let config = config_changing(serde_json::json!("ipadic"), serde_json::json!("ngram"));
     let config = config.on_current(|| {
@@ -3128,12 +3129,12 @@ fn changing_the_tokenizer_with_the_index_at(
     });
     Doubles::new()
         .config(config)
-        .index(TestIndex::new().on_fts_tokenizer(indexed))
+        .index(TestIndex::new().on_fts_tokenizer_differing_from(differing))
 }
 
 #[tokio::test]
-async fn changing_the_tokenizer_answers_the_other_tokenizer_the_index_was_made_with() {
-    let doubles = changing_the_tokenizer_with_the_index_at(|| Ok(Some(FtsTokenizer::Ipadic)));
+async fn changing_the_tokenizer_asks_the_index_about_the_new_setting_and_answers_it() {
+    let doubles = changing_the_tokenizer_with_the_index_at(|_| Ok(Some(FtsTokenizer::Ipadic)));
 
     let outcome = doubles
         .operations()
@@ -3146,30 +3147,28 @@ async fn changing_the_tokenizer_answers_the_other_tokenizer_the_index_was_made_w
         Some(Ok(Some(FtsTokenizer::Ipadic)))
     ));
     assert!(outcome.index_status.is_none());
-    assert_eq!(doubles.index.calls(), [IndexCall::FtsTokenizer]);
+    assert_eq!(
+        doubles.index.calls(),
+        [IndexCall::FtsTokenizerDifferingFrom(FtsTokenizer::Ngram)]
+    );
 }
 
 #[tokio::test]
-async fn changing_the_tokenizer_to_the_one_of_the_index_or_without_documents_answers_none() {
-    for indexed in [Some(FtsTokenizer::Ngram), None] {
-        let doubles = changing_the_tokenizer_with_the_index_at(move || Ok(indexed));
+async fn changing_the_tokenizer_answers_none_when_the_index_has_no_other_tokenizer() {
+    let doubles = changing_the_tokenizer_with_the_index_at(|_| Ok(None));
 
-        let outcome = doubles
-            .operations()
-            .change_setting(set("fts.tokenizer", "ngram"))
-            .await
-            .unwrap();
+    let outcome = doubles
+        .operations()
+        .change_setting(set("fts.tokenizer", "ngram"))
+        .await
+        .unwrap();
 
-        assert!(
-            matches!(outcome.fts_index_differs, Some(Ok(None))),
-            "{indexed:?}"
-        );
-    }
+    assert!(matches!(outcome.fts_index_differs, Some(Ok(None))));
 }
 
 #[tokio::test]
 async fn changing_the_tokenizer_keeps_the_change_when_the_index_cannot_be_read() {
-    let doubles = changing_the_tokenizer_with_the_index_at(|| Err(IndexError::RebuildIncomplete));
+    let doubles = changing_the_tokenizer_with_the_index_at(|_| Err(IndexError::RebuildIncomplete));
 
     let outcome = doubles
         .operations()

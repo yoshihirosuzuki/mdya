@@ -69,14 +69,6 @@ impl FtsTokenizer {
             .into_iter()
             .find(|tokenizer| tokenizer.as_str() == name)
     }
-
-    /// The tokenizer that is not this one.
-    pub fn other(self) -> Self {
-        match self {
-            Self::Ipadic => Self::Ngram,
-            Self::Ngram => Self::Ipadic,
-        }
-    }
 }
 
 /// The embedding vector of a chunk.
