@@ -36,6 +36,19 @@ updates:
       # own. Lift this once lancedb upgrades its arrow and bump arrow by hand.
       - dependency-name: "arrow-*"
         update-types: ["version-update:semver-major"]
+      # lindera, lindera-dictionary, and lindera-ipadic are pinned to one
+      # version, which has to satisfy what `lance-tokenizer` requires (see the
+      # comment on the three in `Cargo.toml`). Dependabot proposes versions
+      # that do not satisfy it, and such a bump can still pass CI. Grouping
+      # the three would only put such bumps in one pull request. Keep this
+      # entry; when a lance update changes the requirement, bump the three
+      # together by hand. Only version updates are listed, so that security
+      # updates can still open a pull request.
+      - dependency-name: "lindera*"
+        update-types:
+          - "version-update:semver-major"
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
 
   - package-ecosystem: github-actions
     directory: /
