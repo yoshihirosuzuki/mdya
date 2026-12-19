@@ -111,7 +111,7 @@ lancedb = { version = "=0.41.0", default-features = false }
 # together with the lindera version that lance's tokenizer requires.
 lindera = { version = "=3.0.7", default-features = false, features = ["embed-ipadic"] }
 lindera-dictionary = { version = "=3.0.7", default-features = false }
-lindera-ipadic = { version = "=3.0.7", default-features = false }
+lindera-ipadic = { version = "=4.0.0", default-features = false }
 # How much memory this process has resident, for `watchdog`, on each of the
 # operating systems, without `unsafe` in mdya. With `always_use_statm`, Linux
 # reads `/proc/self/statm`: the default, `/proc/self/smaps`, gives a more exact
