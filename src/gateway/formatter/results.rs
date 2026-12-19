@@ -107,6 +107,17 @@ pub(crate) fn human_status(output: &StatusOutput) -> String {
     let _ = writeln!(text, "collections: {}", output.collection_count.get());
     let _ = writeln!(text, "documents: {}", output.document_count.get());
     let _ = writeln!(text, "chunks: {}", output.chunk_count.get());
+    let _ = writeln!(
+        text,
+        "configured full-text search tokenizer: {}",
+        replace_controls(&output.configured_fts_tokenizer)
+    );
+    let indexed = output.index_fts_tokenizer.as_deref().unwrap_or("none");
+    let _ = writeln!(
+        text,
+        "index full-text search tokenizer: {}",
+        replace_controls(indexed)
+    );
     for warning in &output.warnings {
         let _ = writeln!(text, "warning: {}", replace_controls(warning));
     }

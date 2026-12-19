@@ -23,8 +23,8 @@ use super::{
     run_blocking,
 };
 use crate::embedding::Embedding;
-use crate::index::{Index, QueryTables};
-use crate::types::{BoxError, CollectionName, EmbeddingModel, EmbeddingVector};
+use crate::index::{Index, QueryTables, fts_text};
+use crate::types::{BoxError, CollectionName, EmbeddingModel, EmbeddingVector, FtsTokenizer};
 
 mod rows;
 #[cfg(test)]
@@ -103,7 +103,10 @@ async fn search(
     request: SearchRequest,
     embedded: Option<QueryEmbedding>,
 ) -> Result<SearchResult, BoxError> {
-    let tokenizer = tokenizers.get().await?;
+    // Snippets are cut from chunk text, so the chunk table's tokenizer finds
+    // the query's words in them.
+    let fts_tokenizer = tables.chunk_fts_tokenizer;
+    let tokenizer = tokenizers.get(fts_tokenizer).await?;
     let (vector_side, warnings) = vector_side(tables, embedded).await?;
     let search = Search {
         tables,
@@ -115,7 +118,7 @@ async fn search(
         SearchUnit::Chunk => search.chunk_drafts().await?,
     };
     let query = request.query;
-    let hits = run_blocking(move || finish_hits(tokenizer, &query, drafts)).await?;
+    let hits = run_blocking(move || finish_hits(tokenizer, fts_tokenizer, &query, drafts)).await?;
     Ok(SearchResult { hits, warnings })
 }
 
@@ -132,14 +135,15 @@ fn finish_hits(
     mut tokenizer: Box<
         dyn lance_index::scalar::inverted::tokenizer::document_tokenizer::LanceTokenizer,
     >,
+    fts_tokenizer: FtsTokenizer,
     query: &str,
     drafts: Vec<Draft>,
 ) -> Vec<Hit> {
-    let words = query_words(&mut tokenizer, query);
+    let words = query_words(&mut tokenizer, &fts_text(fts_tokenizer, query));
     drafts
         .into_iter()
         .map(|draft| Hit {
-            snippet: snippet(&mut tokenizer, &draft.chunk_text, &words),
+            snippet: snippet(&mut tokenizer, fts_tokenizer, &draft.chunk_text, &words),
             collection: draft.id.0,
             key: draft.id.1,
             score: draft.score,
@@ -227,7 +231,10 @@ struct Search<'a> {
 /// A table to search, and the columns to search and return.
 struct Target<'a> {
     table: &'a Table,
+    /// The column that full-text search reads, and the tokenizer of its
+    /// index, which says how to normalize the query.
     text_column: &'static str,
+    fts_tokenizer: FtsTokenizer,
     vector_column: &'static str,
     /// The columns a full-text or a vector search returns, besides its score
     /// column. A hybrid search returns every column.
@@ -246,7 +253,8 @@ impl Search<'_> {
     fn document_target(&self) -> Target<'_> {
         Target {
             table: &self.tables.document,
-            text_column: "body",
+            text_column: self.tables.document_fts_column(),
+            fts_tokenizer: self.tables.document_fts_tokenizer,
             vector_column: "vectors",
             columns: DOCUMENT_COLUMNS,
         }
@@ -255,7 +263,8 @@ impl Search<'_> {
     fn chunk_target(&self) -> Target<'_> {
         Target {
             table: &self.tables.chunk,
-            text_column: "text",
+            text_column: self.tables.chunk_fts_column(),
+            fts_tokenizer: self.tables.chunk_fts_tokenizer,
             vector_column: "vector",
             columns: CHUNK_COLUMNS,
         }
@@ -361,7 +370,8 @@ impl Search<'_> {
     async fn ranked_rows(&self, target: &Target<'_>, limit: usize) -> Result<RankedRows, BoxError> {
         let query = target.table.query().limit(limit);
         let query = with_filter(query, collections_filter(&self.request.collections));
-        let words = match_query(&self.request.query, target.text_column);
+        let query_text = fts_text(target.fts_tokenizer, &self.request.query);
+        let words = match_query(&query_text, target.text_column);
         let ranked = |rows, scoring| RankedRows {
             rows,
             scoring,
@@ -444,7 +454,9 @@ impl Search<'_> {
         let Some(filter) = documents_filter(&ids_of(documents.iter())) else {
             return Ok(Vec::new());
         };
-        let words = match_query(&self.request.query, "text");
+        let target = self.chunk_target();
+        let query_text = fts_text(target.fts_tokenizer, &self.request.query);
+        let words = match_query(&query_text, target.text_column);
         let query = self
             .tables
             .chunk

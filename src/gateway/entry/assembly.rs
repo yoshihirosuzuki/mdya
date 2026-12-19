@@ -55,7 +55,11 @@ pub(super) fn operations(parts: Parts<'_>) -> Arc<dyn Operations> {
         hf_token: hf_token.clone(),
         ollama_endpoint: settings.embedding_ollama_endpoint.clone(),
     });
-    let index = (factories.index)(data_dir.clone(), Arc::clone(&embedding));
+    let index = (factories.index)(
+        data_dir.clone(),
+        Arc::clone(&embedding),
+        settings.fts_tokenizer,
+    );
     let collections = (factories.collections)(data_dir.clone(), Arc::clone(&index));
     let query = (factories.query)(Arc::clone(&embedding), Arc::clone(&index));
     let ingests = (factories.ingests)(format, Arc::clone(&index));
@@ -72,6 +76,7 @@ pub(super) fn operations(parts: Parts<'_>) -> Arc<dyn Operations> {
         dirs: factories.dirs.clone(),
         parallelism: settings.parallelism(),
         write_lock: write_lock::write_lock(data_dir),
+        fts_tokenizer: settings.fts_tokenizer,
     })
 }
 

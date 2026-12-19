@@ -1,6 +1,6 @@
-//! The state of the index, the settings, rebuilding the embeddings, and
-//! maintaining the index on the command line, with the real components, and
-//! the errors of these operations.
+//! The state of the index, the settings, rebuilding the embeddings and the
+//! full-text search index, and maintaining the index on the command line,
+//! with the real components, and the errors of these operations.
 //!
 //! In the test's own process, the warnings that mdya logs go nowhere (see the
 //! module `common`). The test that checks a warning runs the executable.
@@ -90,7 +90,7 @@ fn found(workspace: &Workspace, mode: &str) -> Vec<String> {
 }
 
 /// The names of the settings, in the order that the settings are listed.
-const SETTING_NAMES: [&str; 7] = [
+const SETTING_NAMES: [&str; 8] = [
     "mcp.show_version",
     "embedding.model",
     "embedding.ollama_endpoint",
@@ -98,6 +98,7 @@ const SETTING_NAMES: [&str; 7] = [
     "resources.embedding_parallelism",
     "get.cli_limit_bytes",
     "get.mcp_limit_bytes",
+    "fts.tokenizer",
 ];
 
 /// The settings that no one has changed.
@@ -110,6 +111,7 @@ fn defaults() -> Value {
         "resources.embedding_parallelism": 8,
         "get.cli_limit_bytes": 1_048_576,
         "get.mcp_limit_bytes": 1_048_576,
+        "fts.tokenizer": "ipadic",
     })
 }
 
@@ -175,6 +177,8 @@ fn the_status_counts_the_index_and_compares_its_embedding_model_with_the_configu
             "collection_count": 0,
             "document_count": 0,
             "chunk_count": 0,
+            "configured_fts_tokenizer": "ipadic",
+            "index_fts_tokenizer": null,
             "warnings": [],
         })
     );
@@ -195,6 +199,8 @@ fn the_status_counts_the_index_and_compares_its_embedding_model_with_the_configu
             "collection_count": 2,
             "document_count": 3,
             "chunk_count": 4,
+            "configured_fts_tokenizer": "ipadic",
+            "index_fts_tokenizer": "ipadic",
             "warnings": [],
         })
     );
@@ -209,8 +215,67 @@ fn the_status_counts_the_index_and_compares_its_embedding_model_with_the_configu
              chunks without embeddings: 0\n\
              collections: 2\n\
              documents: 3\n\
-             chunks: 4\n"
+             chunks: 4\n\
+             configured full-text search tokenizer: ipadic\n\
+             index full-text search tokenizer: ipadic\n"
         )
+    );
+}
+
+/// Changing the full-text search tokenizer setting leaves the index made with
+/// the old tokenizer until `mdya fts rebuild`, which remakes it with the
+/// configured one.
+#[test]
+#[ignore = "runs the real embedding model; run it with `just integration`"]
+fn a_rebuild_of_the_full_text_search_index_remakes_it_with_the_configured_tokenizer() {
+    let workspace = Workspace::with_real_model();
+    raw_collection(
+        &workspace,
+        "memo",
+        &[("zh.md", "# 笔记\n\n向量检索把文本转换成向量。\n")],
+    );
+    let found_by = |query: &str| -> Vec<String> {
+        let result = json_of(&workspace, &["search", query, "--mode", "fts"]);
+        result["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|hit| hit["key"].as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    let changed = workspace.run(&["config", "set", "fts.tokenizer", "ngram"]);
+    let before = status(&workspace);
+    let rebuilt = workspace.run(&["fts", "rebuild"]);
+    let after = status(&workspace);
+    let again = workspace.run(&["fts", "rebuild"]);
+
+    assert_success(&changed);
+    assert!(
+        changed
+            .stderr
+            .contains("The full-text search index was made with another tokenizer (ipadic).\n"),
+        "{changed:?}"
+    );
+    assert_eq!(before["configured_fts_tokenizer"], "ngram");
+    assert_eq!(before["index_fts_tokenizer"], "ipadic");
+    assert_success(&rebuilt);
+    assert!(
+        rebuilt
+            .stderr
+            .contains("Rebuilt the full-text search index with the configured tokenizer.\n"),
+        "{rebuilt:?}"
+    );
+    assert_eq!(after["index_fts_tokenizer"], "ngram");
+    assert_eq!(found_by("检索"), ["zh.md"]);
+    // A query of one character has no runs of 2 or 3 characters.
+    assert_eq!(found_by("检"), Vec::<String>::new());
+    assert_success(&again);
+    assert!(
+        again.stderr.contains(
+            "Nothing was rebuilt: the full-text search index was already made with the configured tokenizer.\n"
+        ),
+        "{again:?}"
     );
 }
 
@@ -405,7 +470,8 @@ fn the_settings_are_listed_with_their_default_values_as_json_and_for_people() {
          resources.memory_limit_mb = 8192\n\
          resources.embedding_parallelism = 8\n\
          get.cli_limit_bytes = 1048576\n\
-         get.mcp_limit_bytes = 1048576\n"
+         get.mcp_limit_bytes = 1048576\n\
+         fts.tokenizer = ipadic\n"
     );
 }
 
@@ -426,6 +492,7 @@ fn a_setting_is_changed_and_reset_and_each_change_tells_both_values() {
         ("resources.embedding_parallelism", "9007199254740991"),
         ("get.cli_limit_bytes", "0"),
         ("get.mcp_limit_bytes", "9007199254740991"),
+        ("fts.tokenizer", "ngram"),
     ];
 
     for (name, value) in changes {

@@ -43,6 +43,34 @@ pub struct EmbeddingModel {
 
 pub type EmbeddingVector = Vec<f32>;
 
+/// How full-text search splits text and queries into words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FtsTokenizer {
+    /// Morphological analysis with the IPADIC Japanese dictionary.
+    Ipadic,
+    /// Every run of 2 and of 3 consecutive characters.
+    Ngram,
+}
+
+impl FtsTokenizer {
+    pub const ALL: [Self; 2] = [Self::Ipadic, Self::Ngram];
+
+    /// The name the user writes in the setting and sees in the status.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Ipadic => "ipadic",
+            Self::Ngram => "ngram",
+        }
+    }
+
+    /// The tokenizer that `name` names, written exactly as `as_str` returns it.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|tokenizer| tokenizer.as_str() == name)
+    }
+}
+
 /// The embedding vector of a chunk.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChunkEmbedding {

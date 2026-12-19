@@ -15,6 +15,7 @@ use async_trait::async_trait;
 use futures::future::BoxFuture;
 
 use crate::collection::CollectionInfo;
+use crate::index::FtsRebuild;
 use crate::types::{Progress, ProgressSink};
 
 use super::{
@@ -55,6 +56,7 @@ pub(crate) struct TestOperations {
     change_setting: Option<Handler<ChangeSettingInput, SettingChangeOutcome>>,
     rebuild_embeddings: Option<Handler<RebuildInput, RebuildOutcome>>,
     optimize: Option<Handler<OptimizeInput, ()>>,
+    rebuild_fts: Option<Handler<(), FtsRebuild>>,
     received: Mutex<Received>,
 }
 
@@ -77,6 +79,7 @@ pub(crate) struct Received {
     pub(crate) change_setting: Vec<ChangeSettingInput>,
     pub(crate) rebuild_embeddings: Vec<RebuildInput>,
     pub(crate) optimize: Vec<OptimizeInput>,
+    pub(crate) rebuild_fts: Vec<()>,
 }
 
 macro_rules! setter {
@@ -168,6 +171,7 @@ impl TestOperations {
         RebuildOutcome
     );
     setter!(on_optimize, optimize, OptimizeInput, ());
+    setter!(on_rebuild_fts, rebuild_fts, (), FtsRebuild);
     async_setter!(
         on_delete_collection_async,
         delete_collection,
@@ -340,6 +344,13 @@ impl Operations for TestOperations {
     async fn optimize(&self, input: OptimizeInput) -> Result<(), OperationError> {
         self.answer(&self.optimize, "optimize", input, |r, i| r.optimize.push(i))
             .await
+    }
+
+    async fn rebuild_fts(&self) -> Result<FtsRebuild, OperationError> {
+        self.answer(&self.rebuild_fts, "rebuild_fts", (), |r, i| {
+            r.rebuild_fts.push(i)
+        })
+        .await
     }
 }
 

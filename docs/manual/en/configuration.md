@@ -14,6 +14,7 @@ Change a setting with `mdya config set`, and put it back to its default value wi
 | `resources.embedding_parallelism` | [Parallelism](#memory-and-parallelism) | `8` | An integer, 0 or greater. With 0, processing is done one at a time, in order. A value greater than 1024 is treated as 1024 |
 | `get.cli_limit_bytes` | Output size limit when getting a document from the CLI (in bytes; [Output size limit for getting documents](#output-size-limit-for-getting-documents)) | `1048576` | An integer, 0 or greater. With 0, no limit is applied |
 | `get.mcp_limit_bytes` | Output size limit when getting a document over MCP (in bytes) | `1048576` | An integer, 0 or greater. With 0, no limit is applied |
+| `fts.tokenizer` | [Full-text search tokenizer](#full-text-search-tokenizer) | `ipadic` | `ipadic` or `ngram` |
 | `mcp.show_version` | Whether to show the mdya version over MCP ([The MCP server](mcp.md#hiding-the-version)) | `true` | `true` or `false` |
 
 Write integers in decimal, up to 9007199254740991. In this manual, MB means 1,048,576 bytes (1 MiB).
@@ -56,9 +57,9 @@ mdya runs the models other than Ollama's on your computer. The first time a mode
 The default settings are meant for Japanese documents.
 
 - The default embedding model, `cl-nagoya/ruri-v3-30m`, is a Japanese-language model.
-- Full-text search splits text into words with a Japanese dictionary (IPADIC). You can also search for English words ([Commands: Searching](commands.md#searching-mdya-search)). It is not adapted to how words are split in other languages.
+- By default, full-text search splits text into words with a Japanese dictionary (IPADIC). You can also search for English words ([Commands: Searching](commands.md#searching-mdya-search)). It is not adapted to how words are split in other languages.
 
-For documents in languages other than Japanese, you can choose embedding models that may suit them: `Snowflake/snowflake-arctic-embed-l-v2.0` and `intfloat/multilingual-e5-small` (multilingual), `google/embeddinggemma-300m`, `sentence-transformers/all-MiniLM-L6-v2` (English), and Ollama models. However, search accuracy has not been verified for documents in languages other than Japanese.
+For documents in languages other than Japanese, you can choose embedding models that may suit them: `Snowflake/snowflake-arctic-embed-l-v2.0` and `intfloat/multilingual-e5-small` (multilingual), `google/embeddinggemma-300m`, `sentence-transformers/all-MiniLM-L6-v2` (English), and Ollama models. For full-text search, you can choose the `ngram` tokenizer, which does not use a dictionary ([Full-text search tokenizer](#full-text-search-tokenizer)). However, search accuracy has not been verified for documents in languages other than Japanese.
 
 ### Changing the embedding model
 
@@ -90,6 +91,24 @@ Downloading the embedding models that run on your computer, and communicating wi
 - The environment variables read are `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`, and the lowercase name of each. Connections to destinations listed in `NO_PROXY` do not go through a proxy.
 - When the host of the Ollama endpoint is written as `localhost` or as a loopback address (`127.0.0.0/8`, `::1`, and `127.0.0.0/8` addresses written in IPv6 form, such as `::ffff:127.0.0.1`), connections do not go through a proxy, regardless of the proxy environment variables. This is so that text sent to an Ollama on the same computer is not sent to a proxy.
 - Only http and https proxies can be used. SOCKS proxies cannot be used; if one is set, communication that goes through the proxy fails with an error. The operating system's proxy settings (System Settings on macOS, the registry on Windows) are not read.
+
+## Full-text search tokenizer
+
+`fts.tokenizer` sets how full-text search splits text and queries into words ([Commands: Searching](commands.md#searching-mdya-search)).
+
+| Value of `fts.tokenizer` | How text is split into words |
+|---|---|
+| `ipadic` (default) | With a Japanese dictionary (IPADIC) |
+| `ngram` | Into runs of 2 and 3 characters in a row, without a dictionary |
+
+When the index has no documents, the first document you ingest makes the full-text search index with the configured tokenizer.
+
+When the index has documents, changing `fts.tokenizer` does not change the full-text search index. Until you rebuild it, full-text search, and the documents you ingest, keep splitting text into words with the tokenizer the full-text search index was made with. To rebuild the full-text search index with the configured tokenizer, without ingesting the documents again, run `mdya fts rebuild` ([Commands: Rebuilding the full-text search index](commands.md#rebuilding-the-full-text-search-index-mdya-fts-rebuild)). `mdya status` shows the configured tokenizer and the tokenizer the full-text search index was made with.
+
+```
+$ mdya config set fts.tokenizer ngram
+$ mdya fts rebuild
+```
 
 ## Memory and parallelism
 

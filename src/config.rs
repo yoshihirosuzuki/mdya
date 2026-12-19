@@ -7,7 +7,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use tokio::sync::Mutex;
 
-use crate::types::BoxError;
+use crate::types::{BoxError, FtsTokenizer};
 
 use file::SettingsFile;
 use stored::StoredSettings;
@@ -108,11 +108,12 @@ pub enum SettingName {
     ResourcesEmbeddingParallelism,
     GetCliLimitBytes,
     GetMcpLimitBytes,
+    FtsTokenizer,
 }
 
 impl SettingName {
     /// Every setting, in the order the settings operation shows them.
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::McpShowVersion,
         Self::EmbeddingModel,
         Self::EmbeddingOllamaEndpoint,
@@ -120,6 +121,7 @@ impl SettingName {
         Self::ResourcesEmbeddingParallelism,
         Self::GetCliLimitBytes,
         Self::GetMcpLimitBytes,
+        Self::FtsTokenizer,
     ];
 
     /// The name the user writes (`mcp.show_version` and so on).
@@ -132,6 +134,7 @@ impl SettingName {
             Self::ResourcesEmbeddingParallelism => "resources.embedding_parallelism",
             Self::GetCliLimitBytes => "get.cli_limit_bytes",
             Self::GetMcpLimitBytes => "get.mcp_limit_bytes",
+            Self::FtsTokenizer => "fts.tokenizer",
         }
     }
 
@@ -147,6 +150,7 @@ impl SettingName {
             Self::McpShowVersion => ValueKind::TrueOrFalse,
             Self::EmbeddingModel => ValueKind::EmbeddingModel,
             Self::EmbeddingOllamaEndpoint => ValueKind::HttpUrl,
+            Self::FtsTokenizer => ValueKind::FtsTokenizer,
             Self::ResourcesMemoryLimitMb
             | Self::ResourcesEmbeddingParallelism
             | Self::GetCliLimitBytes
@@ -182,6 +186,7 @@ pub struct Settings {
     pub get_cli_limit_bytes: u64,
     /// 0 means no limit.
     pub get_mcp_limit_bytes: u64,
+    pub fts_tokenizer: FtsTokenizer,
 }
 
 /// The most documents processed at once, however high the parallelism is set.
@@ -215,6 +220,7 @@ impl Settings {
             }
             SettingName::GetCliLimitBytes => self.get_cli_limit_bytes.into(),
             SettingName::GetMcpLimitBytes => self.get_mcp_limit_bytes.into(),
+            SettingName::FtsTokenizer => self.fts_tokenizer.as_str().into(),
         }
     }
 }
@@ -280,6 +286,8 @@ enum ValueKind {
     /// A URL that starts with `http://` or `https://` (in lowercase), with no
     /// white space or control characters anywhere.
     HttpUrl,
+    /// The name of a full-text search tokenizer.
+    FtsTokenizer,
 }
 
 impl ValueKind {
@@ -289,6 +297,7 @@ impl ValueKind {
             Self::Number => is_decimal_number(value),
             Self::EmbeddingModel => crate::embedding::is_supported_model(value),
             Self::HttpUrl => is_http_url(value),
+            Self::FtsTokenizer => FtsTokenizer::from_name(value).is_some(),
         }
     }
 
@@ -301,6 +310,7 @@ impl ValueKind {
                 "the Hugging Face repository of a supported model, or ollama: followed by a model name"
             }
             Self::HttpUrl => "a URL that starts with http:// or https://",
+            Self::FtsTokenizer => "ipadic or ngram",
         }
     }
 }
@@ -333,7 +343,7 @@ mod tests {
 
     use super::*;
 
-    const NAMES: [(SettingName, &str); 7] = [
+    const NAMES: [(SettingName, &str); 8] = [
         (SettingName::McpShowVersion, "mcp.show_version"),
         (SettingName::EmbeddingModel, "embedding.model"),
         (
@@ -350,6 +360,7 @@ mod tests {
         ),
         (SettingName::GetCliLimitBytes, "get.cli_limit_bytes"),
         (SettingName::GetMcpLimitBytes, "get.mcp_limit_bytes"),
+        (SettingName::FtsTokenizer, "fts.tokenizer"),
     ];
 
     const NUMBER_SETTINGS: [SettingName; 4] = [
@@ -368,6 +379,7 @@ mod tests {
             resources_embedding_parallelism: 8,
             get_cli_limit_bytes: 1_048_576,
             get_mcp_limit_bytes: 0,
+            fts_tokenizer: FtsTokenizer::Ipadic,
         }
     }
 
@@ -445,6 +457,7 @@ mod tests {
                 (SettingName::ResourcesEmbeddingParallelism, json!(8)),
                 (SettingName::GetCliLimitBytes, json!(1_048_576)),
                 (SettingName::GetMcpLimitBytes, json!(0)),
+                (SettingName::FtsTokenizer, json!("ipadic")),
             ]
         );
     }
@@ -565,6 +578,19 @@ mod tests {
         assert_rejects(
             SettingName::EmbeddingModel,
             &["", "ollama:", "example/unknown-model"],
+        );
+    }
+
+    #[test]
+    fn the_full_text_search_tokenizer_setting_accepts_ipadic_and_ngram() {
+        assert_accepts(SettingName::FtsTokenizer, &["ipadic", "ngram"]);
+    }
+
+    #[test]
+    fn the_full_text_search_tokenizer_setting_rejects_any_other_name() {
+        assert_rejects(
+            SettingName::FtsTokenizer,
+            &["", "Ngram", " ngram", "ngram ", "jieba"],
         );
     }
 

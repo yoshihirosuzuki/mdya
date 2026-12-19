@@ -223,7 +223,11 @@ impl Workspace {
             hf_token: None,
             ollama_endpoint: "http://127.0.0.1:11434".to_owned(),
         });
-        let index = mdya::index::create(self.data_dir.clone(), embedding);
+        let index = mdya::index::create(
+            self.data_dir.clone(),
+            embedding,
+            mdya::types::FtsTokenizer::Ipadic,
+        );
         let collections = mdya::collection::create(self.data_dir.clone(), index);
         let collection = CollectionInfo {
             name: CollectionName(name.to_owned()),

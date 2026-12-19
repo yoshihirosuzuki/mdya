@@ -104,6 +104,7 @@ impl CliOperation {
             Operation::ResetSetting { .. } => "mdya config reset",
             Operation::RebuildEmbeddings { .. } => "mdya embedding rebuild",
             Operation::Optimize => "mdya optimize",
+            Operation::RebuildFts => "mdya fts rebuild",
         }
     }
 
@@ -204,6 +205,7 @@ enum Operation {
         optimize: bool,
     },
     Optimize,
+    RebuildFts,
 }
 
 /// The output format of an operation that returns a result.

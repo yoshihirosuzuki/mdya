@@ -1,18 +1,63 @@
 use lance_index::scalar::inverted::tokenizer::document_tokenizer::LanceTokenizer;
 
 use super::{cut, query_words, snippet};
-use crate::index::fts_index_params;
+use crate::index::{fts_index_params, fts_text};
 use crate::test_support::prepare_full_text_search;
+use crate::types::FtsTokenizer;
 
 async fn tokenizer() -> Box<dyn LanceTokenizer> {
     prepare_full_text_search().await;
-    fts_index_params().build().unwrap()
+    fts_index_params(FtsTokenizer::Ipadic).build().unwrap()
+}
+
+async fn ngram_snippet_of(chunk: &str, query: &str) -> String {
+    let mut tokenizer = fts_index_params(FtsTokenizer::Ngram).build().unwrap();
+    let words = query_words(&mut tokenizer, &fts_text(FtsTokenizer::Ngram, query));
+    snippet(&mut tokenizer, FtsTokenizer::Ngram, chunk, &words)
+}
+
+#[tokio::test]
+async fn an_ngram_snippet_is_cut_around_the_first_run_of_the_query_in_the_chunk() {
+    let chunk = format!("{}向量检索{}", "前".repeat(40), "后".repeat(40));
+    let snippet = ngram_snippet_of(&chunk, "检索").await;
+    assert_eq!(
+        snippet,
+        format!("…{}向量检索{}…", "前".repeat(28), "后".repeat(28))
+    );
+}
+
+#[tokio::test]
+async fn an_ngram_snippet_finds_a_query_written_in_other_forms_of_its_characters() {
+    // Full-width letters, and half-width katakana with voiced marks, which
+    // NFKC turns into other characters. A full-width letter may change, so it
+    // does not start a piece: the word is placed at the start of the piece
+    // that the last "前" starts, one character before the letters.
+    let chunk = format!("{}ＬａｎｃｅＤＢのｶﾞｲﾄﾞ{}", "前".repeat(40), "后".repeat(40));
+    let snippet = ngram_snippet_of(&chunk, "lancedbのガイド").await;
+    let expected_start = format!("…{}ＬａｎｃｅＤＢのｶﾞｲﾄﾞ", "前".repeat(31));
+    assert!(snippet.starts_with(&expected_start), "{snippet}");
+}
+
+#[tokio::test]
+async fn an_ngram_snippet_finds_a_word_that_normalizing_makes_from_two_pieces() {
+    // A Hangul syllable written as two jamo, which NFKC joins into one
+    // character that the query has.
+    let chunk = format!("{}\u{1100}\u{1161}나다{}", "前".repeat(40), "后".repeat(40));
+    let snippet = ngram_snippet_of(&chunk, "가나").await;
+    let expected_start = format!("…{}\u{1100}\u{1161}나다", "前".repeat(30));
+    assert!(snippet.starts_with(&expected_start), "{snippet}");
+}
+
+#[tokio::test]
+async fn an_ngram_snippet_without_the_query_starts_at_the_start_of_the_chunk() {
+    let snippet = ngram_snippet_of("向量检索的方法", "全文").await;
+    assert_eq!(snippet, "向量检索的方法");
 }
 
 async fn snippet_of(chunk: &str, query: &str) -> String {
     let mut tokenizer = tokenizer().await;
     let words = query_words(&mut tokenizer, query);
-    snippet(&mut tokenizer, chunk, &words)
+    snippet(&mut tokenizer, FtsTokenizer::Ipadic, chunk, &words)
 }
 
 fn repeated(character: char, count: usize) -> String {

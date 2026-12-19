@@ -9,12 +9,13 @@ use crate::collection::{CollectionChange, CollectionInfo};
 use crate::config::SettingName;
 use crate::embedding::{EmbeddingError, EmbeddingSettings};
 use crate::index::{
-    DimensionCheck, DimensionResult, IndexError, IndexStatus, ModelStatus, StatusScope,
+    DimensionCheck, DimensionResult, FtsRebuild, IndexError, IndexStatus, ModelStatus, StatusScope,
 };
 use crate::ingest::{Ingest, IngestError, PutInstruction, UpdateInstruction, UpdateReport};
 use crate::query::{Hit, SearchMode, SearchRequest, SearchUnit};
 use crate::types::{
-    BoxError, CollectionName, CollectionType, Key, Progress, ProgressSink, TypeAttributes,
+    BoxError, CollectionName, CollectionType, FtsTokenizer, Key, Progress, ProgressSink,
+    TypeAttributes,
 };
 
 use super::super::write_lock::WriteLockGuard;
@@ -587,7 +588,11 @@ impl From<ModelStatus> for IndexEmbeddingModel {
 }
 
 /// The status output of `status`, with `collection_count` collections.
-fn status_output(status: IndexStatus, collection_count: usize) -> StatusOutput {
+fn status_output(
+    status: IndexStatus,
+    collection_count: usize,
+    fts: (FtsTokenizer, Option<FtsTokenizer>),
+) -> StatusOutput {
     let (configured_embedding_dimension, warnings) = match status.compared_dimension {
         DimensionResult::Known(dimension) => (Some(SafeInteger::from_usize(dimension)), Vec::new()),
         DimensionResult::Unavailable(error) => (None, vec![dimension_unchecked_warning(&error)]),
@@ -602,6 +607,8 @@ fn status_output(status: IndexStatus, collection_count: usize) -> StatusOutput {
         collection_count: SafeInteger::from_usize(collection_count),
         document_count: SafeInteger::new(status.document_count),
         chunk_count: SafeInteger::new(status.chunk_count),
+        configured_fts_tokenizer: fts.0.as_str().to_owned(),
+        index_fts_tokenizer: fts.1.map(|tokenizer| tokenizer.as_str().to_owned()),
         warnings,
     }
 }
@@ -889,7 +896,17 @@ impl Operations for AssembledOperations {
                 context: ErrorContext::default(),
                 source,
             })?;
-        Ok(status_output(status, collections.len()))
+        let indexed =
+            self.parts
+                .index
+                .fts_tokenizer()
+                .await
+                .map_err(|source| OperationError::Index {
+                    context: ErrorContext::default(),
+                    source,
+                })?;
+        let fts = (self.parts.fts_tokenizer, indexed);
+        Ok(status_output(status, collections.len(), fts))
     }
 
     async fn list_settings(&self) -> Result<SettingsOutput, OperationError> {
@@ -919,10 +936,19 @@ impl Operations for AssembledOperations {
             ChangeSettingInput::Reset { name } => config.reset(name).await,
         }
         .map_err(OperationError::Config)?;
+        if change.name == SettingName::FtsTokenizer {
+            let fts_index_differs = self.fts_index_differs().await?;
+            return Ok(SettingChangeOutcome {
+                change,
+                index_status: None,
+                fts_index_differs: Some(fts_index_differs),
+            });
+        }
         if change.name != SettingName::EmbeddingModel {
             return Ok(SettingChangeOutcome {
                 change,
                 index_status: None,
+                fts_index_differs: None,
             });
         }
         // The setting stays changed when the settings cannot be read now.
@@ -948,6 +974,7 @@ impl Operations for AssembledOperations {
         Ok(SettingChangeOutcome {
             change,
             index_status: Some(index_status),
+            fts_index_differs: None,
         })
     }
 
@@ -973,5 +1000,39 @@ impl Operations for AssembledOperations {
                 context: ErrorContext::default(),
                 source,
             })
+    }
+
+    async fn rebuild_fts(&self) -> Result<FtsRebuild, OperationError> {
+        let _lock = self.lock().await?;
+        self.parts
+            .index
+            .rebuild_fts()
+            .await
+            .map_err(|source| OperationError::Index {
+                context: ErrorContext::default(),
+                source,
+            })
+    }
+}
+
+impl AssembledOperations {
+    /// After the full-text search tokenizer setting changed: what `index`
+    /// answers for the new setting, the tokenizer the full-text search index
+    /// was made with if it differs, or why it could not be read. The setting
+    /// stays changed when the settings cannot be read now.
+    async fn fts_index_differs(
+        &self,
+    ) -> Result<Result<Option<FtsTokenizer>, IndexError>, OperationError> {
+        let settings = self
+            .parts
+            .config
+            .current()
+            .await
+            .map_err(OperationError::Config)?;
+        Ok(self
+            .parts
+            .index
+            .fts_tokenizer_differing_from(settings.fts_tokenizer)
+            .await)
     }
 }

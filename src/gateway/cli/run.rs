@@ -390,6 +390,13 @@ impl Run<'_> {
                 message(output, &Message::IndexMaintained);
                 Ok(0)
             }
+            Operation::RebuildFts => {
+                let display = output.console.start_progress(ProgressKind::RebuildFts);
+                let result = operations.rebuild_fts().await;
+                display.finish();
+                message(output, &Message::FtsRebuilt(result?));
+                Ok(0)
+            }
         }
     }
 }
@@ -399,6 +406,14 @@ impl Run<'_> {
 /// another model, or that it is not known.
 fn setting_changed(outcome: &SettingChangeOutcome, output: &CliOutput) {
     message(output, &Message::SettingChanged(&outcome.change));
+    match &outcome.fts_index_differs {
+        None | Some(Ok(None)) => {}
+        Some(Ok(Some(indexed))) => message(output, &Message::FtsIndexDiffers(*indexed)),
+        Some(Err(error)) => {
+            let cause = error_chain(error);
+            message(output, &Message::FtsIndexUnknown { cause: &cause });
+        }
+    }
     match &outcome.index_status {
         None => {}
         Some(Ok(status)) => index_model(status, output),

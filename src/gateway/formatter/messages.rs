@@ -9,8 +9,9 @@ use std::net::SocketAddr;
 
 use crate::collection::CollectionInfo;
 use crate::config::SettingChange;
+use crate::index::FtsRebuild;
 use crate::ingest::UpdateReport;
-use crate::types::{CollectionName, DocumentOutcome, Key, TypeAttributes};
+use crate::types::{CollectionName, DocumentOutcome, FtsTokenizer, Key, TypeAttributes};
 
 use super::chars::replace_controls;
 use super::results::value_text;
@@ -56,6 +57,16 @@ pub(crate) enum Message<'a> {
     EmbeddingsRebuilt(u64),
     NothingRebuilt,
     IndexMaintained,
+    /// After the full-text search tokenizer setting changed: the full-text
+    /// search index was made with this other tokenizer.
+    FtsIndexDiffers(FtsTokenizer),
+    /// After the full-text search tokenizer setting changed: which tokenizer
+    /// the full-text search index was made with is not known. `cause` is the
+    /// error and its causes.
+    FtsIndexUnknown {
+        cause: &'a str,
+    },
+    FtsRebuilt(FtsRebuild),
     /// Where the MCP server (HTTP) listens.
     Listening(SocketAddr),
 }
@@ -175,6 +186,23 @@ pub(crate) fn human_message(message: &Message) -> String {
                 .to_owned()
         }
         Message::IndexMaintained => "Maintained the index.\n".to_owned(),
+        Message::FtsIndexDiffers(indexed) => format!(
+            "The full-text search index was made with another tokenizer ({}).\nUntil you run mdya fts rebuild, full-text search splits text and queries into words with it.\n",
+            indexed.as_str()
+        ),
+        Message::FtsIndexUnknown { cause } => format!(
+            "Which tokenizer the full-text search index was made with is not known: the index status could not be read.\n  cause: {}\n",
+            replace_controls(cause)
+        ),
+        Message::FtsRebuilt(FtsRebuild::Rebuilt) => {
+            "Rebuilt the full-text search index with the configured tokenizer.\n".to_owned()
+        }
+        Message::FtsRebuilt(FtsRebuild::AlreadyConfigured) => {
+            "Nothing was rebuilt: the full-text search index was already made with the configured tokenizer.\n".to_owned()
+        }
+        Message::FtsRebuilt(FtsRebuild::NoDocuments) => {
+            "Nothing was rebuilt: the index has no documents.\n".to_owned()
+        }
         Message::Listening(addr) => format!("Listening on http://{addr}/mcp\n"),
     }
 }
