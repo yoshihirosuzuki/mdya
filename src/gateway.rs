@@ -34,7 +34,7 @@ use crate::format::Format;
 use crate::index::Index;
 use crate::ingest::Ingest;
 use crate::query::Query;
-use crate::types::{CollectionType, DirLookup};
+use crate::types::{CollectionType, DirLookup, FtsTokenizer};
 use crate::watchdog::WatchdogSettings;
 
 mod cli;
@@ -143,7 +143,8 @@ pub struct Factories {
     /// is kept.
     pub start_watchdog: Box<dyn Fn(WatchdogSettings) -> Box<dyn Send> + Send + Sync>,
     pub embedding: Box<dyn Fn(EmbeddingSettings) -> Arc<dyn Embedding> + Send + Sync>,
-    pub index: Box<dyn Fn(PathBuf, Arc<dyn Embedding>) -> Arc<dyn Index> + Send + Sync>,
+    pub index:
+        Box<dyn Fn(PathBuf, Arc<dyn Embedding>, FtsTokenizer) -> Arc<dyn Index> + Send + Sync>,
     pub collections: Box<dyn Fn(PathBuf, Arc<dyn Index>) -> Arc<dyn Collections> + Send + Sync>,
     pub query: Box<dyn Fn(Arc<dyn Embedding>, Arc<dyn Index>) -> Arc<dyn Query> + Send + Sync>,
     pub format: Box<dyn Fn() -> Arc<dyn Format> + Send + Sync>,

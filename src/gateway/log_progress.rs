@@ -49,6 +49,7 @@ pub(crate) enum ProgressKind {
     Update,
     RebuildEmbeddings,
     Optimize,
+    RebuildFts,
 }
 
 /// Which logs to write, checked.

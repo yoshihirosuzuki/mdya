@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The `fts.tokenizer` setting chooses how full-text search splits text and queries into words: `ipadic` (the default, a Japanese dictionary) or `ngram` (runs of 2 and 3 characters, without a dictionary). Changing it does not change the full-text search index of an index that has documents. `mdya fts rebuild` rebuilds the full-text search index with the configured tokenizer, without ingesting the documents again.
+- `mdya status` shows the configured full-text search tokenizer and the tokenizer the full-text search index was made with (`configured_fts_tokenizer` and `index_fts_tokenizer` in its JSON).
+- Two more embedding models that mdya runs on your computer, for documents in languages other than Japanese, selectable through `embedding.model`: `Snowflake/snowflake-arctic-embed-l-v2.0` (multilingual, 1024 dimensions, about 2.3 GB) and `intfloat/multilingual-e5-small` (multilingual, 384 dimensions, about 470 MB).
+
 ### Changed
 
 - The manual no longer says that `mdya mcp` (stdio) ends with an error when the first thing the MCP client sends is not a request. What happens when a notification comes before the first request is now left to rmcp, the MCP library the server uses: rmcp 3.12.0 ends with an error, and rmcp 3.12.1 changed this to drop the notification and wait for the next message.

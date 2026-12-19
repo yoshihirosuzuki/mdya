@@ -83,6 +83,11 @@ futures = { version = "0.3.34", default-features = false, features = ["std"] }
 # Walks a `directory` collection: it reads the `.gitignore` rules of the
 # repository around the directory, and tells where it could not read.
 ignore = "0.4.34"
+# Only for `BatchUDF`, which lancedb takes in `NewColumnTransform` but does not
+# re-export, to fill the column of NFKC-normalized text that the `ngram`
+# full-text search index reads. Pinned exactly to the version lancedb uses, and
+# moved with lancedb.
+lance = { version = "=14.0.2", default-features = false }
 # Only for the traits of the tokenizer that the full-text search settings of
 # `index` build, so that `query` can find where the words of a search are in
 # a chunk. Pinned exactly to the versions lancedb uses, and moved with lancedb.
@@ -194,6 +199,10 @@ tracing-log = { version = "0.2.0", default-features = false }
 # their logs are picked and written out in the same way. The log receiver test
 # double (src/test_support/log_receiver.rs) uses `registry` as well.
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["ansi", "env-filter", "fmt", "json", "registry", "std", "tracing-log"] }
+# NFKC for the `ngram` full-text search tokenizer, which lance does not
+# normalize: `index` writes the normalized text that the index reads, and
+# `query` normalizes queries and snippet text the same way.
+unicode-normalization = { version = "0.1.26", default-features = false, features = ["std"] }
 # Reads the text of PDF documents for `format`. The default features are left
 # off: `ai` is for calling an outside AI service and adds an HTTP client,
 # `refine` only acts on Markdown output, and nothing in this version switches

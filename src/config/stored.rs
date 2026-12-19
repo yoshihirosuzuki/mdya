@@ -3,6 +3,7 @@
 use serde_json::{Map, Value};
 
 use super::{MAX_NUMBER, SettingName, Settings, ValueKind};
+use crate::types::FtsTokenizer;
 
 /// The settings file's content. A setting the user has not decided is not in
 /// the file and has its default value.
@@ -115,6 +116,7 @@ fn default_settings() -> Settings {
         resources_embedding_parallelism: 8,
         get_cli_limit_bytes: 1_048_576,
         get_mcp_limit_bytes: 1_048_576,
+        fts_tokenizer: FtsTokenizer::Ipadic,
     }
 }
 
@@ -135,6 +137,9 @@ fn assign(settings: &mut Settings, setting: SettingName, value: &Value) -> Optio
         }
         SettingName::GetCliLimitBytes => settings.get_cli_limit_bytes = accepted_number(value)?,
         SettingName::GetMcpLimitBytes => settings.get_mcp_limit_bytes = accepted_number(value)?,
+        SettingName::FtsTokenizer => {
+            settings.fts_tokenizer = FtsTokenizer::from_name(value.as_str()?)?;
+        }
     }
     Some(())
 }
@@ -159,7 +164,9 @@ fn json_value(setting: SettingName, value: &str) -> Value {
                 .parse::<u64>()
                 .expect("check_setting accepts only digits up to MAX_NUMBER, which fits in u64"),
         ),
-        ValueKind::EmbeddingModel | ValueKind::HttpUrl => Value::from(value),
+        ValueKind::EmbeddingModel | ValueKind::HttpUrl | ValueKind::FtsTokenizer => {
+            Value::from(value)
+        }
     }
 }
 
@@ -208,6 +215,7 @@ mod tests {
                 resources_embedding_parallelism: 8,
                 get_cli_limit_bytes: 1_048_576,
                 get_mcp_limit_bytes: 1_048_576,
+                fts_tokenizer: FtsTokenizer::Ipadic,
             }
         );
     }
@@ -230,6 +238,7 @@ mod tests {
             "resources.embedding_parallelism": 2,
             "get.cli_limit_bytes": 3,
             "get.mcp_limit_bytes": 4,
+            "fts.tokenizer": "ngram",
         }))
         .unwrap();
 
@@ -243,6 +252,7 @@ mod tests {
                 resources_embedding_parallelism: 2,
                 get_cli_limit_bytes: 3,
                 get_mcp_limit_bytes: 4,
+                fts_tokenizer: FtsTokenizer::Ngram,
             }
         );
     }
@@ -294,6 +304,19 @@ mod tests {
                 matches!(&error, UnusableContent::UnknownName { name: named } if named == name),
                 "{name}: {error:?}"
             );
+        }
+    }
+
+    #[test]
+    fn parse_rejects_anything_but_a_tokenizer_name_for_the_tokenizer_setting() {
+        for value in [
+            json!("Ngram"),
+            json!("jieba"),
+            json!(""),
+            json!(1),
+            json!(null),
+        ] {
+            assert_invalid_value(SettingName::FtsTokenizer, value);
         }
     }
 
@@ -404,6 +427,7 @@ mod tests {
                     SettingName::McpShowVersion => json!(false),
                     SettingName::EmbeddingModel => json!("ollama:other"),
                     SettingName::EmbeddingOllamaEndpoint => json!("https://other"),
+                    SettingName::FtsTokenizer => json!("ngram"),
                     _ => json!(1),
                 },
             )

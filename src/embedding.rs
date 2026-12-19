@@ -147,6 +147,10 @@ mod tests {
         assert!(is_supported_model("cl-nagoya/ruri-v3-30m"));
         assert!(is_supported_model("google/embeddinggemma-300m"));
         assert!(is_supported_model("sentence-transformers/all-MiniLM-L6-v2"));
+        assert!(is_supported_model(
+            "Snowflake/snowflake-arctic-embed-l-v2.0"
+        ));
+        assert!(is_supported_model("intfloat/multilingual-e5-small"));
         assert!(is_supported_model("ollama:nomic-embed-text"));
         assert!(!is_supported_model("ollama:"));
         assert!(!is_supported_model("nomic-embed-text"));

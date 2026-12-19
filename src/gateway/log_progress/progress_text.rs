@@ -82,6 +82,13 @@ impl Parts {
                 share: None,
             };
         }
+        if kind == ProgressKind::RebuildFts {
+            return Self {
+                name: "Rebuilding the full-text search index",
+                numbers: None,
+                share: None,
+            };
+        }
         let done = state.progress.map_or(0, |progress| progress.done);
         let total = state.progress.and_then(|progress| progress.total);
         let numbers = match total {
@@ -92,6 +99,7 @@ impl Parts {
             ProgressKind::Update => "Updating",
             ProgressKind::RebuildEmbeddings => "Rebuilding",
             ProgressKind::Optimize => "Optimizing",
+            ProgressKind::RebuildFts => "Rebuilding the full-text search index",
         };
         Self {
             name,

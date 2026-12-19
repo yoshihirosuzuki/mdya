@@ -1,6 +1,7 @@
 //! The `index` component: keeps the documents and chunks that search reads,
 //! with their embedding vectors and full-text search indexes.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::error::Error;
 use std::ffi::OsString;
@@ -43,11 +44,12 @@ use lancedb::table::{
     OptimizeOptions,
 };
 use sha2::{Digest, Sha256};
+use unicode_normalization::UnicodeNormalization;
 
 use crate::embedding::{Embedding, EmbeddingError};
 use crate::types::{
-    BoxError, Chunk, ChunkEmbedding, CollectionName, DocumentOutcome, EmbeddingModel, Key,
-    Progress, ProgressSink, Time,
+    BoxError, Chunk, ChunkEmbedding, CollectionName, DocumentOutcome, EmbeddingModel, FtsTokenizer,
+    Key, Progress, ProgressSink, Time,
 };
 
 #[cfg(test)]
@@ -56,9 +58,28 @@ pub(crate) mod test_double;
 mod tests;
 
 /// Creates the component over the LanceDB in the data directory. Nothing is
-/// opened until a function first needs the index.
-pub fn create(data_dir: PathBuf, embedding: Arc<dyn Embedding>) -> Arc<dyn Index> {
-    Arc::new(LanceDbIndex::new(data_dir, embedding, Arc::new(RealHooks)))
+/// opened until a function first needs the index. `fts_tokenizer` is the
+/// configured tokenizer: a full-text search index is made with it when the
+/// index has no documents, and by `rebuild_fts`.
+pub fn create(
+    data_dir: PathBuf,
+    embedding: Arc<dyn Embedding>,
+    fts_tokenizer: FtsTokenizer,
+) -> Arc<dyn Index> {
+    let index = LanceDbIndex::new(data_dir, embedding, Arc::new(RealHooks));
+    Arc::new(index.with_fts_tokenizer(fts_tokenizer))
+}
+
+/// What `rebuild_fts` did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FtsRebuild {
+    /// The full-text search indexes were made again with the configured
+    /// tokenizer.
+    Rebuilt,
+    /// Nothing: the indexes were already made with the configured tokenizer.
+    AlreadyConfigured,
+    /// Nothing: the index has no documents.
+    NoDocuments,
 }
 
 /// A document to register.
@@ -236,6 +257,21 @@ pub trait Index: Send + Sync {
         parallelism: usize,
         progress: &dyn ProgressSink,
     ) -> Result<u64, IndexError>;
+    /// The tokenizer the full-text search indexes were made with; `None` when
+    /// the index has no documents.
+    async fn fts_tokenizer(&self) -> Result<Option<FtsTokenizer>, IndexError>;
+    /// The tokenizer the full-text search indexes were made with, when it is
+    /// not `compare_with`; `None` when it is, or when the index has no
+    /// documents.
+    async fn fts_tokenizer_differing_from(
+        &self,
+        compare_with: FtsTokenizer,
+    ) -> Result<Option<FtsTokenizer>, IndexError>;
+    /// Makes the full-text search indexes again with the configured
+    /// tokenizer, unless they were made with it or the index has no
+    /// documents. Each table's index is replaced in one commit, once the new
+    /// one is made, so a search reads either the old index or the new one.
+    async fn rebuild_fts(&self) -> Result<FtsRebuild, IndexError>;
     /// The tables `query` reads, pinned to the latest version. `None` until
     /// both tables and their full-text search indexes exist.
     async fn tables_for_query(&self) -> Result<Option<QueryTables>, IndexError>;
@@ -267,6 +303,47 @@ pub struct PartialDelete {
 pub struct QueryTables {
     pub document: lancedb::Table,
     pub chunk: lancedb::Table,
+    /// The tokenizer of the document table's full-text search index, which
+    /// says the column to search and how to normalize the query.
+    pub document_fts_tokenizer: FtsTokenizer,
+    /// The tokenizer of the chunk table's full-text search index, as for the
+    /// document table; snippets are cut with it as well.
+    pub chunk_fts_tokenizer: FtsTokenizer,
+}
+
+impl QueryTables {
+    /// The document table's column that full-text search reads.
+    pub fn document_fts_column(&self) -> &'static str {
+        fts_column(TableName::Document, self.document_fts_tokenizer)
+    }
+
+    /// The chunk table's column that full-text search reads.
+    pub fn chunk_fts_column(&self) -> &'static str {
+        fts_column(TableName::Chunk, self.chunk_fts_tokenizer)
+    }
+}
+
+/// The column of `name`'s table that the full-text search index of
+/// `tokenizer` is on: the text itself for `ipadic`, whose dictionary
+/// configuration normalizes with NFKC, and the text normalized by
+/// [`fts_text`] for `ngram`, which lance does not normalize.
+fn fts_column(name: TableName, tokenizer: FtsTokenizer) -> &'static str {
+    match (name, tokenizer) {
+        (TableName::Document, FtsTokenizer::Ipadic) => "body",
+        (TableName::Document, FtsTokenizer::Ngram) => "body_nfkc",
+        (TableName::Chunk, FtsTokenizer::Ipadic) => "text",
+        (TableName::Chunk, FtsTokenizer::Ngram) => "text_nfkc",
+    }
+}
+
+/// `text` as the full-text search index of `tokenizer` reads it: normalized
+/// with NFKC for `ngram`, as is for `ipadic`. The normalized column of a table
+/// is written with this, and `query` normalizes queries with it too.
+pub fn fts_text(tokenizer: FtsTokenizer, text: &str) -> Cow<'_, str> {
+    match tokenizer {
+        FtsTokenizer::Ipadic => Cow::Borrowed(text),
+        FtsTokenizer::Ngram => Cow::Owned(text.nfkc().collect()),
+    }
 }
 
 /// The environment variable that tells LanceDB where to read the full-text
@@ -323,25 +400,37 @@ token_filters:
         - "非言語音"
 "#;
 
-/// The full-text search index settings, used both to build the index and to
-/// tokenize text the same way when reading. Every option is set explicitly
-/// rather than left to lance's defaults, which LanceDB's documents describe
-/// inconsistently. The `lindera/ipadic` tokenizer reads its configuration from
-/// the file that [`place_fts_dictionary_config`] places. Callable without
+/// The full-text search index settings for `tokenizer`, used both to build
+/// the index and to tokenize text the same way when reading. Every option is
+/// set explicitly rather than left to lance's defaults, which LanceDB's
+/// documents describe inconsistently. The `lindera/ipadic` tokenizer reads its
+/// configuration from the file that [`place_fts_dictionary_config`] places.
+/// The `ngram` tokenizer makes the runs of 2 and 3 characters, and neither
+/// stems nor drops stop words, which are English-only. Callable without
 /// creating the component.
-pub fn fts_index_params() -> FtsIndexBuilder {
+pub fn fts_index_params(tokenizer: FtsTokenizer) -> FtsIndexBuilder {
     #[expect(clippy::expect_used)]
     let params = FtsIndexBuilder::default()
         .language("English")
         .expect("lance accepts \"English\" as a language name");
-    params
-        .base_tokenizer("lindera/ipadic".to_owned())
+    let params = params
         .lower_case(true)
         .ascii_folding(true)
-        .stem(true)
-        .remove_stop_words(true)
         .max_token_length(Some(255))
-        .with_position(false)
+        .with_position(false);
+    match tokenizer {
+        FtsTokenizer::Ipadic => params
+            .base_tokenizer("lindera/ipadic".to_owned())
+            .stem(true)
+            .remove_stop_words(true),
+        FtsTokenizer::Ngram => params
+            .base_tokenizer("ngram".to_owned())
+            .ngram_min_length(2)
+            .ngram_max_length(3)
+            .ngram_prefix_only(false)
+            .stem(false)
+            .remove_stop_words(false),
+    }
 }
 
 /// The environment variables to set in the process for the data directory, as
@@ -459,6 +548,9 @@ enum LanceCall {
     CreateTable(TableName),
     /// Creating one of the table's indexes.
     CreateIndex(TableName),
+    /// Dropping the table's full-text search index of the tokenizer that is
+    /// not configured, in a rebuild of the full-text search indexes.
+    DropIndex(TableName),
     /// Placing the full-text search dictionary configuration file, which
     /// LanceDB reads.
     PlaceDictionary,
@@ -774,6 +866,13 @@ enum ChunkRows {
 }
 
 impl LanceDbIndex {
+    /// Sets the configured full-text search tokenizer, which is `ipadic`
+    /// unless set.
+    fn with_fts_tokenizer(mut self, tokenizer: FtsTokenizer) -> Self {
+        self.store.fts_tokenizer = tokenizer;
+        self
+    }
+
     fn new(data_dir: PathBuf, embedding: Arc<dyn Embedding>, hooks: Arc<dyn Hooks>) -> Self {
         Self {
             store: Store::new(data_dir.clone(), hooks.clone()),
@@ -2125,6 +2224,19 @@ impl LanceDbIndex {
         Err(error)
     }
 
+    /// Makes the full-text search indexes again with the configured
+    /// tokenizer, as `rebuild_fts` says.
+    async fn rebuild_full_text_indexes(&self) -> Result<FtsRebuild, IndexError> {
+        let Some(tables) = self.store.tables_to_read().await? else {
+            return Ok(FtsRebuild::NoDocuments);
+        };
+        if count_all_rows(&tables.document).await? == 0 {
+            return Ok(FtsRebuild::NoDocuments);
+        }
+        self.read_dictionary().await?;
+        self.store.retokenize(&tables).await
+    }
+
     /// Places the full-text search dictionary configuration if it is not
     /// there, and reads it, unless the component has already read it.
     async fn read_dictionary(&self) -> Result<(), IndexError> {
@@ -2141,7 +2253,9 @@ impl LanceDbIndex {
             .before(LanceCall::ReadDictionary)
             .await
             .map_err(read_error)?;
-        fts_index_params()
+        // The dictionary is read whatever the configured tokenizer is: an
+        // index made with `ipadic` reads it whenever it indexes new rows.
+        fts_index_params(FtsTokenizer::Ipadic)
             .build()
             .map_err(|error| read_error(error.into()))?;
         *read = true;
@@ -2150,7 +2264,9 @@ impl LanceDbIndex {
 
     /// The tables to write to, after checking their vector columns as
     /// [`Self::check_columns`] does. Creates whatever of the tables and their
-    /// indexes is missing. Writes only while no other function writes.
+    /// indexes is missing, and, while the document table has no rows, makes
+    /// the full-text search indexes again if another tokenizer is configured
+    /// now. Writes only while no other function writes.
     async fn prepare_to_write(&self) -> Result<Prepared, IndexError> {
         let _writing = self.writing.lock().await;
         let configured = self.embedding.model().await;
@@ -2158,6 +2274,7 @@ impl LanceDbIndex {
         let Some(tables) = tables else {
             return Err(tables_not_created(configured));
         };
+        self.store.retokenize_if_empty(&tables).await?;
         let columns = self.read_columns(&tables).await?;
         let model = self.check_columns(&tables, columns, &configured).await?;
         Ok(Prepared { tables, model })
@@ -2515,6 +2632,9 @@ impl LanceDbIndex {
             .before(LanceCall::AddRows(name))
             .await
             .map_err(write_error)?;
+        // The `ngram` index reads the normalized column, which the rows are
+        // made without.
+        let rows = with_normalized_text(table, name, rows).await?;
         let added = table.add(rows).execute().await;
         added.map_err(|error| write_error(error.into()))?;
         Ok(())
@@ -2626,6 +2746,27 @@ impl Index for LanceDbIndex {
         let _writing = self.writing.lock().await;
         let result = self.rebuild(include_configured_model, parallelism, progress);
         let result = result.await;
+        self.discard_after(&result).await;
+        result
+    }
+
+    async fn fts_tokenizer(&self) -> Result<Option<FtsTokenizer>, IndexError> {
+        let result = self.store.indexed_fts_tokenizer().await;
+        self.discard_after(&result).await;
+        result
+    }
+
+    async fn fts_tokenizer_differing_from(
+        &self,
+        compare_with: FtsTokenizer,
+    ) -> Result<Option<FtsTokenizer>, IndexError> {
+        let indexed = self.fts_tokenizer().await?;
+        Ok(indexed.filter(|indexed| *indexed != compare_with))
+    }
+
+    async fn rebuild_fts(&self) -> Result<FtsRebuild, IndexError> {
+        let _writing = self.writing.lock().await;
+        let result = self.rebuild_full_text_indexes().await;
         self.discard_after(&result).await;
         result
     }
@@ -3264,6 +3405,8 @@ struct Store {
     data_dir: PathBuf,
     held: tokio::sync::Mutex<Held>,
     hooks: Arc<dyn Hooks>,
+    /// The configured full-text search tokenizer.
+    fts_tokenizer: FtsTokenizer,
 }
 
 impl Store {
@@ -3272,6 +3415,7 @@ impl Store {
             data_dir,
             held: tokio::sync::Mutex::default(),
             hooks,
+            fts_tokenizer: FtsTokenizer::Ipadic,
         }
     }
 
@@ -3333,28 +3477,224 @@ impl Store {
     }
 
     /// The two tables, newly opened and each pinned to its latest version,
-    /// for `query`. `None` when there is no LanceDB directory yet, a table is
-    /// missing, or a pinned table lacks its full-text search index: `query`
-    /// cannot search a table without it, so the index counts as created only
-    /// once both tables have it.
+    /// for `query`, with the tokenizer of each. `None` when there is no
+    /// LanceDB directory yet, a table is missing, or a pinned table lacks a
+    /// full-text search index: `query` cannot search a table without it, so
+    /// the index counts as created only once both tables have it.
+    ///
+    /// When the chunk table, pinned after the document table, lacks the index
+    /// of the document table's tokenizer, a rebuild of the full-text search
+    /// indexes switched the document table and dropped the chunk table's old
+    /// index between the two pins, so both are pinned again: a rebuild makes
+    /// the chunk table's new index before it switches the document table, and
+    /// drops the chunk table's old one only after, so the pair pinned again
+    /// has one tokenizer. If it still has two after [`MAX_REPINS`], a read
+    /// error is returned rather than a search that splits the query two ways.
     async fn pinned_tables(&self) -> Result<Option<QueryTables>, IndexError> {
+        let mut repins = 0;
+        loop {
+            let Some(tables) = self.pinned().await? else {
+                return Ok(None);
+            };
+            let document = FtsIndexes::of(&tables.document, TableName::Document).await?;
+            let Some(document_fts_tokenizer) = document.own_tokenizer() else {
+                return Ok(None);
+            };
+            let chunk = FtsIndexes::of(&tables.chunk, TableName::Chunk).await?;
+            let Some(chunk_fts_tokenizer) = chunk.tokenizer_beside(document_fts_tokenizer) else {
+                return Ok(None);
+            };
+            if chunk_fts_tokenizer == document_fts_tokenizer {
+                return Ok(Some(QueryTables {
+                    document: tables.document,
+                    chunk: tables.chunk,
+                    document_fts_tokenizer,
+                    chunk_fts_tokenizer,
+                }));
+            }
+            if repins == MAX_REPINS {
+                let message = "the full-text search indexes of the two tables kept being made with \
+                               different tokenizers while they were read";
+                return Err(read_error(message.into()));
+            }
+            repins += 1;
+        }
+    }
+
+    /// The tokenizer the full-text search indexes were made with: the
+    /// document table's, found from its indexes alone. `None` when there are
+    /// no tables or the document table has no rows.
+    async fn indexed_fts_tokenizer(&self) -> Result<Option<FtsTokenizer>, IndexError> {
         let Some(tables) = self.pinned().await? else {
             return Ok(None);
         };
-        for (table, name) in tables.each() {
-            if !Self::has_full_text_index(table, name).await? {
-                return Ok(None);
-            }
+        if count_all_rows(&tables.document).await? == 0 {
+            return Ok(None);
         }
-        Ok(Some(QueryTables {
-            document: tables.document,
-            chunk: tables.chunk,
-        }))
+        let indexes = FtsIndexes::of(&tables.document, TableName::Document).await?;
+        let tokenizer = indexes.own_tokenizer().ok_or_else(|| {
+            read_error("the document table has rows but no full-text search index".into())
+        });
+        Ok(Some(tokenizer?))
     }
 
-    /// The two tables, newly opened and each pinned to its latest version;
-    /// the tables held are not pinned. `None` when there is no LanceDB
-    /// directory yet or a table is missing.
+    /// While the document table has no rows, makes the full-text search
+    /// indexes again if they were made with another tokenizer than the
+    /// configured one, so that a first registration indexes with it.
+    async fn retokenize_if_empty(&self, tables: &Tables) -> Result<(), IndexError> {
+        if count_all_rows(&tables.document).await? > 0 {
+            return Ok(());
+        }
+        let indexes = FtsIndexes::of(&tables.document, TableName::Document).await?;
+        if indexes.own_tokenizer() == Some(self.fts_tokenizer) {
+            return Ok(());
+        }
+        self.retokenize(tables).await?;
+        Ok(())
+    }
+
+    /// Makes the full-text search indexes again with the configured
+    /// tokenizer Y, X being the other one, in these steps, each done only
+    /// when needed and each one commit, so that a rebuild stopped partway
+    /// does the rest when run again:
+    ///
+    /// 1. the chunk table: for `ngram`, adds the normalized column if it is
+    ///    missing; makes Y's index if it is missing, keeping X's;
+    /// 2. the document table: the same;
+    /// 3. the document table: drops X's index;
+    /// 4. the chunk table: drops X's index;
+    /// 5. for `ipadic`, drops the normalized columns of both tables.
+    ///
+    /// The document table, whose indexes alone say the tokenizer of the
+    /// index, switches in one commit: to `ngram` at step 2, to `ipadic` at
+    /// step 3. The chunk table has the index of the document table's
+    /// tokenizer throughout. X is the tokenizer that is not Y, not one read
+    /// from the tables, so running again never drops Y's index. Answers that
+    /// there was nothing to rebuild when the document table already had Y,
+    /// even if it does steps that a stopped rebuild left.
+    async fn retokenize(&self, tables: &Tables) -> Result<FtsRebuild, IndexError> {
+        let target = self.fts_tokenizer;
+        let other = other_than(target);
+        let before = FtsIndexes::of(&tables.document, TableName::Document).await?;
+        let before = before.own_tokenizer();
+        let chunk_then_document = [
+            (&tables.chunk, TableName::Chunk),
+            (&tables.document, TableName::Document),
+        ];
+        for (table, name) in chunk_then_document {
+            if target == FtsTokenizer::Ngram && !has_column(table, normalized_column(name)).await? {
+                self.add_normalized_column(table, name).await?;
+            }
+            if !FtsIndexes::of(table, name).await?.has(target) {
+                self.make_full_text_index(table, name, target).await?;
+            }
+        }
+        for (table, name) in [
+            (&tables.document, TableName::Document),
+            (&tables.chunk, TableName::Chunk),
+        ] {
+            if let Some(index) = FtsIndexes::of(table, name).await?.name_of(other) {
+                self.drop_index(table, name, &index).await?;
+            }
+        }
+        if target == FtsTokenizer::Ipadic {
+            for (table, name) in chunk_then_document {
+                if has_column(table, normalized_column(name)).await? {
+                    self.drop_normalized_column(table, name).await?;
+                }
+            }
+        }
+        Ok(match before == Some(target) {
+            true => FtsRebuild::AlreadyConfigured,
+            false => FtsRebuild::Rebuilt,
+        })
+    }
+
+    /// Makes the table's full-text search index of `tokenizer`, on that
+    /// tokenizer's column, in one commit.
+    async fn make_full_text_index(
+        &self,
+        table: &lancedb::Table,
+        name: TableName,
+        tokenizer: FtsTokenizer,
+    ) -> Result<(), IndexError> {
+        let column = fts_column(name, tokenizer);
+        let index = lancedb::index::Index::FTS(fts_index_params(tokenizer));
+        self.hooks
+            .before(LanceCall::CreateIndex(name))
+            .await
+            .map_err(write_error)?;
+        let creating = table.create_index(&[column], index).replace(true);
+        creating
+            .execute()
+            .await
+            .map_err(|error| write_error(error.into()))
+    }
+
+    /// Drops the table's index named `index`, in one commit.
+    async fn drop_index(
+        &self,
+        table: &lancedb::Table,
+        name: TableName,
+        index: &str,
+    ) -> Result<(), IndexError> {
+        self.hooks
+            .before(LanceCall::DropIndex(name))
+            .await
+            .map_err(write_error)?;
+        let dropped = table.drop_index(index).await;
+        dropped.map_err(|error| write_error(error.into()))
+    }
+
+    /// Adds the table's column of NFKC-normalized text, filled from the text
+    /// column, in one commit.
+    async fn add_normalized_column(
+        &self,
+        table: &lancedb::Table,
+        name: TableName,
+    ) -> Result<(), IndexError> {
+        let output_schema = Arc::new(Schema::new(vec![normalized_field(name)]));
+        let schema = Arc::clone(&output_schema);
+        let mapper = move |batch: &RecordBatch| -> lance::Result<RecordBatch> {
+            let normalized =
+                normalized_text(batch, name).map_err(ArrowError::from_external_error)?;
+            Ok(RecordBatch::try_new(Arc::clone(&schema), vec![normalized])?)
+        };
+        let udf = lance::dataset::BatchUDF {
+            mapper: Box::new(mapper),
+            output_schema,
+            result_checkpoint: None,
+        };
+        self.hooks
+            .before(LanceCall::AddColumns(name))
+            .await
+            .map_err(write_error)?;
+        let adding = table.add_columns();
+        let adding = adding.transform(NewColumnTransform::BatchUDF(udf));
+        let adding = adding.read_columns([fts_column(name, FtsTokenizer::Ipadic)]);
+        let added = adding.execute().await;
+        added.map_err(|error| write_error(error.into()))?;
+        Ok(())
+    }
+
+    /// Drops the table's column of NFKC-normalized text, in one commit.
+    async fn drop_normalized_column(
+        &self,
+        table: &lancedb::Table,
+        name: TableName,
+    ) -> Result<(), IndexError> {
+        self.hooks
+            .before(LanceCall::DropColumns(name))
+            .await
+            .map_err(write_error)?;
+        let dropped = table.drop_columns(&[normalized_column(name)]).await;
+        dropped.map_err(|error| write_error(error.into()))?;
+        Ok(())
+    }
+
+    /// The two tables, newly opened and each pinned to its latest version,
+    /// the document table first; the tables held are not pinned. `None` when
+    /// there is no LanceDB directory yet or a table is missing.
     async fn pinned(&self) -> Result<Option<Tables>, IndexError> {
         let Some(connection) = self.connection_to_read().await? else {
             return Ok(None);
@@ -3362,7 +3702,8 @@ impl Store {
         let Some(tables) = self.open_tables(&connection).await? else {
             return Ok(None);
         };
-        for (table, _) in tables.each() {
+        // The document table first: see `pinned_tables`.
+        for table in [&tables.document, &tables.chunk] {
             let version = table.version().await;
             let version = version.map_err(|error| read_error(error.into()))?;
             let pinned = table.checkout(version).await;
@@ -3454,31 +3795,23 @@ impl Store {
             .map(|(chunk, document)| Tables { document, chunk }))
     }
 
-    /// Whether both tables have all their indexes.
+    /// Whether both tables have all their indexes, a full-text search index
+    /// of either tokenizer included.
     async fn has_all_indexes(tables: &Tables) -> Result<bool, IndexError> {
-        let chunk = Self::missing_indexes(&tables.chunk, TableName::Chunk).await?;
-        let document = Self::missing_indexes(&tables.document, TableName::Document).await?;
-        Ok(chunk.is_empty() && document.is_empty())
+        for (table, name) in tables.each() {
+            if !Self::missing_indexes(table, name).await?.is_empty() {
+                return Ok(false);
+            }
+            if !FtsIndexes::of(table, name).await?.has_any() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
-    /// Whether the table has an index on its full-text search column. Reads
-    /// only the list of indexes: unlike a vector column, the full-text search
-    /// column is never missing from the table.
-    async fn has_full_text_index(
-        table: &lancedb::Table,
-        name: TableName,
-    ) -> Result<bool, IndexError> {
-        let existing = table.list_indices().await;
-        let existing = existing.map_err(|error| read_error(error.into()))?;
-        let mut full_text = name
-            .indexed_columns()
-            .into_iter()
-            .filter_map(|(column, kind)| matches!(kind, IndexKind::FullText).then_some(column));
-        Ok(full_text.all(|column| existing.iter().any(|index| index.columns == [column])))
-    }
-
-    /// The table's indexed columns that lack their index, with the kind of
-    /// index and the column. A table lacks its vector column only partway
+    /// The table's indexed columns other than the full-text search one that
+    /// lack their index, with the kind of index and the column. A table lacks
+    /// its vector column only partway
     /// through a rebuild of the vector columns, which indexes the new column
     /// itself, so a column that is not there does not count.
     async fn missing_indexes(
@@ -3529,6 +3862,16 @@ impl Store {
             .await
             .map_err(write_error)?;
         let schema = name.schema(model).map_err(write_error)?;
+        // A table made for `ngram` has the normalized column from the start,
+        // so that its index need not wait for the column to be added.
+        let schema = match self.fts_tokenizer {
+            FtsTokenizer::Ipadic => schema,
+            FtsTokenizer::Ngram => {
+                let mut fields: Vec<FieldRef> = schema.fields().iter().cloned().collect();
+                fields.push(Arc::new(normalized_field(name)));
+                Arc::new(Schema::new(fields))
+            }
+        };
         let created = connection.create_empty_table(name.as_str(), schema);
         created
             .execute()
@@ -3536,6 +3879,10 @@ impl Store {
             .map_err(|error| write_error(error.into()))
     }
 
+    /// Makes the table's missing indexes. A table without a full-text search
+    /// index of either tokenizer, as when making the tables stopped partway,
+    /// gets the configured tokenizer's, with the normalized column for
+    /// `ngram`.
     async fn create_missing_indexes(
         &self,
         table: &lancedb::Table,
@@ -3553,7 +3900,14 @@ impl Store {
                 .await
                 .map_err(|error| write_error(error.into()))?;
         }
-        Ok(())
+        if FtsIndexes::of(table, name).await?.has_any() {
+            return Ok(());
+        }
+        let tokenizer = self.fts_tokenizer;
+        if tokenizer == FtsTokenizer::Ngram && !has_column(table, normalized_column(name)).await? {
+            self.add_normalized_column(table, name).await?;
+        }
+        self.make_full_text_index(table, name, tokenizer).await
     }
 
     async fn connect(&self) -> Result<lancedb::Connection, BoxError> {
@@ -3571,6 +3925,142 @@ impl Store {
 }
 
 // ---------------------------------------------------------------- the tables
+
+/// How many times [`Store::pinned_tables`] pins the two tables again when
+/// they were read with different tokenizers.
+const MAX_REPINS: usize = 3;
+
+/// The full-text search indexes of a table: the name of the index on each
+/// tokenizer's column, if there is one. The tokenizer of a table is found
+/// from these alone, so that processes with different settings read the same
+/// index.
+struct FtsIndexes {
+    ipadic: Option<String>,
+    ngram: Option<String>,
+}
+
+impl FtsIndexes {
+    async fn of(table: &lancedb::Table, name: TableName) -> Result<Self, IndexError> {
+        let existing = table.list_indices().await;
+        let existing = existing.map_err(|error| read_error(error.into()))?;
+        let on = |tokenizer| {
+            let column = fts_column(name, tokenizer);
+            let index = existing.iter().find(|index| index.columns == [column]);
+            index.map(|index| index.name.clone())
+        };
+        Ok(Self {
+            ipadic: on(FtsTokenizer::Ipadic),
+            ngram: on(FtsTokenizer::Ngram),
+        })
+    }
+
+    fn name_of(self, tokenizer: FtsTokenizer) -> Option<String> {
+        match tokenizer {
+            FtsTokenizer::Ipadic => self.ipadic,
+            FtsTokenizer::Ngram => self.ngram,
+        }
+    }
+
+    fn has(&self, tokenizer: FtsTokenizer) -> bool {
+        match tokenizer {
+            FtsTokenizer::Ipadic => self.ipadic.is_some(),
+            FtsTokenizer::Ngram => self.ngram.is_some(),
+        }
+    }
+
+    fn has_any(&self) -> bool {
+        self.ipadic.is_some() || self.ngram.is_some()
+    }
+
+    /// The table's tokenizer from its indexes alone: `ngram` when the
+    /// normalized column has an index, otherwise `ipadic` when the text
+    /// column has one. This is how the document table's is found.
+    fn own_tokenizer(&self) -> Option<FtsTokenizer> {
+        if self.ngram.is_some() {
+            return Some(FtsTokenizer::Ngram);
+        }
+        self.ipadic.as_ref().map(|_| FtsTokenizer::Ipadic)
+    }
+
+    /// The chunk table's tokenizer: the document table's `document`, when the
+    /// chunk table has that tokenizer's index, otherwise its own.
+    fn tokenizer_beside(&self, document: FtsTokenizer) -> Option<FtsTokenizer> {
+        if self.has(document) {
+            return Some(document);
+        }
+        self.own_tokenizer()
+    }
+}
+
+/// The table's column of the NFKC-normalized text that the `ngram` index is
+/// on.
+fn normalized_column(name: TableName) -> &'static str {
+    fts_column(name, FtsTokenizer::Ngram)
+}
+
+/// The tokenizer that is not `tokenizer`: the one whose full-text search
+/// index a rebuild to `tokenizer` drops.
+fn other_than(tokenizer: FtsTokenizer) -> FtsTokenizer {
+    match tokenizer {
+        FtsTokenizer::Ipadic => FtsTokenizer::Ngram,
+        FtsTokenizer::Ngram => FtsTokenizer::Ipadic,
+    }
+}
+
+fn normalized_field(name: TableName) -> Field {
+    Field::new(normalized_column(name), DataType::Utf8, true)
+}
+
+/// The normalized column's values for the rows of `batch`, from its text
+/// column.
+fn normalized_text(batch: &RecordBatch, name: TableName) -> Result<ArrayRef, BoxError> {
+    let source = fts_column(name, FtsTokenizer::Ipadic);
+    let texts = batch
+        .column_by_name(source)
+        .and_then(|texts| texts.as_string_opt::<i32>())
+        .ok_or_else(|| format!("the rows have no text column {source}"))?;
+    let normalized: StringArray = texts
+        .iter()
+        .map(|text| text.map(|text| fts_text(FtsTokenizer::Ngram, text).into_owned()))
+        .collect();
+    Ok(Arc::new(normalized))
+}
+
+/// `rows` with the normalized column added, when `table` has one.
+async fn with_normalized_text(
+    table: &lancedb::Table,
+    name: TableName,
+    rows: Vec<RecordBatch>,
+) -> Result<Vec<RecordBatch>, IndexError> {
+    if !has_column(table, normalized_column(name)).await? {
+        return Ok(rows);
+    }
+    let add = |batch: RecordBatch| -> Result<RecordBatch, BoxError> {
+        let mut fields: Vec<FieldRef> = batch.schema().fields().iter().cloned().collect();
+        fields.push(Arc::new(normalized_field(name)));
+        let mut columns = batch.columns().to_vec();
+        columns.push(normalized_text(&batch, name)?);
+        Ok(RecordBatch::try_new(
+            Arc::new(Schema::new(fields)),
+            columns,
+        )?)
+    };
+    let rows = rows.into_iter().map(add).collect::<Result<Vec<_>, _>>();
+    rows.map_err(write_error)
+}
+
+/// Whether the table has the column `column`.
+async fn has_column(table: &lancedb::Table, column: &str) -> Result<bool, IndexError> {
+    let schema = table.schema().await;
+    let schema = schema.map_err(|error| read_error(error.into()))?;
+    Ok(schema.field_with_name(column).is_ok())
+}
+
+/// The number of rows in the table.
+async fn count_all_rows(table: &lancedb::Table) -> Result<usize, IndexError> {
+    let counted = table.count_rows(None).await;
+    counted.map_err(|error| read_error(error.into()))
+}
 
 /// The metadata key on a vector column whose value names the embedding model
 /// that the column's vectors were made with. The column's type gives the
@@ -3678,14 +4168,10 @@ impl TableName {
     }
 
     /// The columns that get an index when the table is made, and the kind of
-    /// each.
-    fn indexed_columns(self) -> [(&'static str, IndexKind); 4] {
-        let text = match self {
-            Self::Document => "body",
-            Self::Chunk => "text",
-        };
+    /// each, other than the full-text search column, which depends on the
+    /// tokenizer (see [`FtsIndexes`]).
+    fn indexed_columns(self) -> [(&'static str, IndexKind); 3] {
         [
-            (text, IndexKind::FullText),
             ("collection", IndexKind::BTree),
             ("key", IndexKind::BTree),
             (self.vector_column(), IndexKind::Vector),
@@ -3754,7 +4240,6 @@ fn vector_dimension(field: &Field) -> Result<usize, BoxError> {
 
 #[derive(Clone, Copy, Debug)]
 enum IndexKind {
-    FullText,
     BTree,
     Vector,
 }
@@ -3763,7 +4248,6 @@ impl IndexKind {
     /// The index for the column `field`.
     fn index(self, field: &Field) -> Result<lancedb::index::Index, BoxError> {
         Ok(match self {
-            Self::FullText => lancedb::index::Index::FTS(fts_index_params()),
             Self::BTree => lancedb::index::Index::BTree(BTreeIndexBuilder::default()),
             Self::Vector => {
                 let params = VectorIndexParams::for_dimension(vector_dimension(field)?);
