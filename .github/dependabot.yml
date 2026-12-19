@@ -50,7 +50,13 @@ updates:
     # there. Leave `[dependabot skip]` out of that commit message: it lets
     # Dependabot force-push over the commit.
 
-  # Bumps `channel` in `rust-toolchain.toml`.
+  # Bumps `channel` in `rust-toolchain.toml`. Dependabot does not change the
+  # other places that name the Rust version (`rust-version` in `Cargo.toml`
+  # and the build prerequisites in `README.md` and `README.ja.md`), so a pull
+  # request with a minor bump fails the rust-version-check job in `ci.yml`
+  # until a commit on it updates them. That commit also adds a CHANGELOG
+  # entry for the new minimum Rust version, which the job does not check.
+  # Leave `[dependabot skip]` out of that commit message too.
   - package-ecosystem: rust-toolchain
     directory: /
     schedule:
