@@ -2,11 +2,6 @@
 //! messages, one per line, over a pair of in-memory pipes in place of stdin
 //! and stdout.
 
-#![expect(
-    clippy::result_large_err,
-    reason = "the operation handlers return the operations' error, as the trait does"
-)]
-
 use std::io;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};

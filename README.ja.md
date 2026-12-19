@@ -62,7 +62,7 @@ cargo install mdya
 
 前提:
 
-- Rust 1.95 以降 (リポジトリの `rust-toolchain.toml` が版を決めます)
+- Rust 1.100 以降 (リポジトリの `rust-toolchain.toml` が版を決めます)
 - `protoc` (Protocol Buffers のコンパイラ。依存のクレートのビルドで使います)。macOS は `brew install protobuf`、Linux は `apt install -y protobuf-compiler`、Windows は `choco install protoc`
 - ネットワーク。ビルドの途中で、依存のクレートと、全文検索の日本語の辞書 (`https://Lindera.dev/` から) を取得します。ネットワークにつながらない状態でビルドするときは、下の「ネットワークにつながらない状態でビルドする」を見てください。
 

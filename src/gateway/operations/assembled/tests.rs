@@ -1,8 +1,3 @@
-#![expect(
-    clippy::result_large_err,
-    reason = "the ingest handlers return `update`'s error, as the trait does"
-)]
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

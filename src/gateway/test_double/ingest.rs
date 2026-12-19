@@ -3,10 +3,6 @@
 // Parts of the double are for tests that the submodules using it have not
 // written yet.
 #![allow(dead_code)]
-#![expect(
-    clippy::result_large_err,
-    reason = "the handlers return `update`'s error, as the trait does"
-)]
 
 use std::sync::Mutex;
 
