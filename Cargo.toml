@@ -87,18 +87,18 @@ ignore = "0.4.34"
 # re-export, to fill the column of NFKC-normalized text that the `ngram`
 # full-text search index reads. Pinned exactly to the version lancedb uses, and
 # moved with lancedb.
-lance = { version = "=14.0.2", default-features = false }
+lance = { version = "=15.0.0", default-features = false }
 # Only for the traits of the tokenizer that the full-text search settings of
 # `index` build, so that `query` can find where the words of a search are in
 # a chunk. Pinned exactly to the versions lancedb uses, and moved with lancedb.
-lance-index = { version = "=14.0.2", default-features = false }
-lance-tokenizer = { version = "=14.0.2", default-features = false }
+lance-index = { version = "=15.0.0", default-features = false }
+lance-tokenizer = { version = "=15.0.0", default-features = false }
 # Pinned exactly: the components will rely on lancedb behaviour checked
 # against a specific version, so the version moves only on purpose. Used
 # without the `remote` feature (the client for a LanceDB server, which mdya
 # does not use). `default-features = false` keeps any feature lancedb adds to
 # its defaults off unless it is chosen here.
-lancedb = { version = "=0.41.0", default-features = false }
+lancedb = { version = "=0.42.1", default-features = false }
 # Only to turn on `embed-ipadic` for the lindera that lance uses for
 # full-text search, so that the IPADIC dictionary is built into the binary and
 # never downloaded at run time. mdya does not call lindera itself. The
