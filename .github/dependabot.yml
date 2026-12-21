@@ -30,10 +30,11 @@ updates:
         patterns:
           - "lance*"
     ignore:
-      # arrow must track lancedb's arrow version (currently 58). A standalone
+      # arrow must track lancedb's arrow version (currently 59). A standalone
       # arrow major bump pulls a second arrow into the tree and breaks the
       # types that cross the lancedb boundary, so it can never merge on its
-      # own. Lift this once lancedb upgrades its arrow and bump arrow by hand.
+      # own. Keep this entry; when a lance update moves lancedb to a new arrow
+      # major, bump arrow by hand in the same pull request.
       - dependency-name: "arrow-*"
         update-types: ["version-update:semver-major"]
       # lindera, lindera-dictionary, and lindera-ipadic are pinned to one

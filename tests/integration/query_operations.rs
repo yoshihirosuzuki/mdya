@@ -117,12 +117,12 @@ fn assert_best_first(scores: &[f64]) {
 }
 
 /// The score that hybrid search gives the hit `key` for its rank in `result`
-/// of one side, counted from 0: 1 / (60 + rank), or 0 when it is not a hit.
+/// of one side, counted from 1: 1 / (60 + rank), or 0 when it is not a hit.
 fn reciprocal_rank(result: &Value, key: &str) -> f64 {
     keys(result)
         .iter()
         .position(|hit| *hit == key)
-        .map_or(0.0, |rank| 1.0 / (60.0 + rank as f64))
+        .map_or(0.0, |index| 1.0 / (60.0 + (index + 1) as f64))
 }
 
 fn assert_close(actual: f64, expected: f64) {

@@ -470,7 +470,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-arrow-array 58.4.2, src/delta.rs, copied from the chronoutil crate:
+arrow-array 59.3.3, src/delta.rs, copied from the chronoutil crate:
 
 MIT License
 
@@ -605,7 +605,7 @@ gives its license as MIT and its author as Eric Seppanen. The crate ships
 no license file and no copyright line. The MIT License text is in the
 libm notice in part 2.
 
-lance-tokenizer 14.0.2. Files adapted from Tantivy and lindera-tantivy
+lance-tokenizer 15.0.0. Files adapted from Tantivy and lindera-tantivy
 give the license identifiers Apache-2.0 and MIT in their headers. The MIT
 License text is in the chronoutil notice above. The files named below
 carry these copyright lines.
@@ -619,7 +619,7 @@ Copyright (c) 2017-present Tantivy contributors.
 src/lindera.rs, adapted from lindera-tantivy:
 Copyright (c) lindera-tantivy contributors.
 
-lance-tokenizer 14.0.2, the stop word lists in src/stop_word_filter/
+lance-tokenizer 15.0.0, the stop word lists in src/stop_word_filter/
 (arabic.rs, cjk.rs, greek.rs, korean.rs, latin.rs and tamil.rs), curated
 from the stop-words crate (https://github.com/cmccomb/rust-stop-words).
 Each of these files carries this notice:
@@ -646,7 +646,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-lance-tokenizer 14.0.2, src/stop_word_filter/stopwords.rs:
+lance-tokenizer 15.0.0, src/stop_word_filter/stopwords.rs:
 
 These stop word lists are from the Snowball project (https://snowballstem.org/)
 which carries the following copyright and license:

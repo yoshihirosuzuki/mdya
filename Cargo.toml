@@ -274,11 +274,11 @@ panic = "deny"
 unimplemented = "deny"
 
 [dev-dependencies]
-# The arrow major version that lancedb 0.41.0 uses. Tests build record batches
+# The arrow major version that lancedb 0.42.1 uses. Tests build record batches
 # for lancedb with these, so another major version would be a second,
 # incompatible copy of the same types.
-arrow-array = "58"
-arrow-schema = "58"
+arrow-array = "59"
+arrow-schema = "59"
 futures = "0.3.34"
 # The tests of the pipe on the process's stdout write to it through the C
 # library, as the C code in the build does.

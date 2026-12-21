@@ -267,7 +267,7 @@ mdya search <クエリ> [--mode <fts|vector|hybrid>] [-c, --collection <collecti
 
 - `fts` (全文検索): クエリの語が、文書や chunk に現れるかで探します。埋め込みモデルを使いません。スコアは BM25 の値 (語が現れる回数と、その語の珍しさから求める値) で、大きいほど上に並べます。
 - `vector` (ベクトル検索): クエリと chunk の意味の近さで探します。スコアは cosine 類似度で、0 から 1 の値です。速く探すための索引で探すので、最も近い文書や chunk を取りこぼすことがあります。
-- `hybrid` (ハイブリッド検索): 全文検索とベクトル検索の結果を、それぞれの順位で合わせます (RRF)。スコアは、それぞれの検索での順位 (0 から数える) を r として、1 / (60 + r) を両方の検索で求めて足した値です。片方の検索でヒットしなかったときは、その側の値を 0 とします。
+- `hybrid` (ハイブリッド検索): 全文検索とベクトル検索の結果を、それぞれの順位で合わせます (RRF)。スコアは、それぞれの検索での順位 (1 から数える) を r として、1 / (60 + r) を両方の検索で求めて足した値です。片方の検索でヒットしなかったときは、その側の値を 0 とします。
 
 検索方式によってスコアの意味が違うので、違う検索方式のスコアどうしを比べないでください。
 
@@ -292,15 +292,15 @@ mdya search <クエリ> [--mode <fts|vector|hybrid>] [-c, --collection <collecti
 ```
 $ mdya search "リリースの手順"
 1. notes  meetings/2026-11-10.md
-   score 0.0331, chunk 2 of 3
+   score 0.0325, chunk 2 of 3
    ## 次にやること - リリースの手順を見直す。 - 会議室の予約を、来月の分まで取る。 
 
 2. notes  release.md
-   score 0.0331, chunk 0 of 3
+   score 0.0325, chunk 0 of 3
    # リリースの手順 タグを打つ前に、変更履歴を書き、バージョン番号を上げます。 
 
 3. notes  setup.md
-   score 0.0323, chunk 0 of 1
+   score 0.0317, chunk 0 of 1
    # 開発環境の用意 新しい PC で開発を始めるときの手順です。 1. リポジトリを取得します。 2. 必要な道具を…
 ```
 
@@ -317,9 +317,9 @@ $ mdya search "リリースの手順"
   "limit": 20,
   "hit_count": 3,
   "hits": [
-    {"collection":"notes","key":"meetings/2026-11-10.md","score":0.03306011110544205,"snippet":"## 次にやること - リリースの手順を見直す。 - 会議室の予約を、来月の分まで取る。 ","chunk_index":2,"chunk_count":3},
-    {"collection":"notes","key":"release.md","score":0.03306011110544205,"snippet":"# リリースの手順 タグを打つ前に、変更履歴を書き、バージョン番号を上げます。 ","chunk_index":0,"chunk_count":3},
-    {"collection":"notes","key":"setup.md","score":0.032258063554763794,"snippet":"# 開発環境の用意 新しい PC で開発を始めるときの手順です。 1. リポジトリを取得します。 2. 必要な道具を…","chunk_index":0,"chunk_count":1}
+    {"collection":"notes","key":"meetings/2026-11-10.md","score":0.032522473484277725,"snippet":"## 次にやること - リリースの手順を見直す。 - 会議室の予約を、来月の分まで取る。 ","chunk_index":2,"chunk_count":3},
+    {"collection":"notes","key":"release.md","score":0.032522473484277725,"snippet":"# リリースの手順 タグを打つ前に、変更履歴を書き、バージョン番号を上げます。 ","chunk_index":0,"chunk_count":3},
+    {"collection":"notes","key":"setup.md","score":0.0317460335791111,"snippet":"# 開発環境の用意 新しい PC で開発を始めるときの手順です。 1. リポジトリを取得します。 2. 必要な道具を…","chunk_index":0,"chunk_count":1}
   ],
   "warnings": []
 }

@@ -232,7 +232,7 @@ async fn a_hybrid_search_keeps_the_first_of_the_hits_tied_at_the_limit() {
         one.limit = 1;
         let result = search(&tables, one).await;
         assert_eq!(keys(&result), ["a"], "{unit:?}");
-        assert_close(result.hits[0].score, 1.0 / 60.0 + 1.0 / 61.0);
+        assert_close(result.hits[0].score, 1.0 / 61.0 + 1.0 / 62.0);
     }
 }
 
@@ -466,7 +466,7 @@ async fn a_hybrid_search_adds_the_reciprocal_ranks_of_both_sides() {
     .await;
     let result = search(&tables, request("alpha", Hybrid, Document)).await;
     assert_eq!(result.hits[0].key.0, "best");
-    assert_close(result.hits[0].score, 2.0 / 60.0);
+    assert_close(result.hits[0].score, 2.0 / 61.0);
     assert_eq!(result.hits[0].snippet, "alpha");
 }
 
@@ -536,7 +536,7 @@ async fn a_hybrid_search_of_chunks_adds_both_sides() {
     let tables = TestTables::searchable(&[document("doc", &["alpha", " beta gamma delta"])]).await;
     let result = search(&tables, request("alpha", Hybrid, Chunk)).await;
     assert_eq!(result.hits[0].chunk_index, 0);
-    assert_close(result.hits[0].score, 2.0 / 60.0);
+    assert_close(result.hits[0].score, 2.0 / 61.0);
 }
 
 #[tokio::test]
@@ -664,8 +664,8 @@ async fn a_hybrid_search_with_another_model_ranks_the_full_text_hits_alone() {
             .await
             .unwrap();
         assert_eq!(keys(&result), ["first", "second"], "{unit:?}");
-        assert_close(scores(&result)[0], 1.0 / 60.0);
-        assert_close(scores(&result)[1], 1.0 / 61.0);
+        assert_close(scores(&result)[0], 1.0 / 61.0);
+        assert_close(scores(&result)[1], 1.0 / 62.0);
         assert_eq!(result.warnings.len(), 1);
     }
 }
@@ -679,7 +679,7 @@ async fn a_table_without_its_vector_column_has_no_vector_hits() {
     assert!(vector.warnings[0].contains("rebuild has not finished"));
     let hybrid = search(&tables, request("alpha", Hybrid, Document)).await;
     assert_eq!(keys(&hybrid), ["doc"]);
-    assert_close(hybrid.hits[0].score, 1.0 / 60.0);
+    assert_close(hybrid.hits[0].score, 1.0 / 61.0);
 }
 
 #[tokio::test]
