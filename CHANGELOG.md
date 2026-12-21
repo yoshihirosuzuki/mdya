@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Hybrid search now counts the rank in each search from 1, not from 0, in its score 1 / (60 + r), as lancedb 0.42.1 does. Every hybrid search score is a little lower than before: a hit ranked first in one search and second in the other scores 0.0325, where it scored 0.0331. Hits whose scores were close can change places.
+- Bumped `lancedb` 0.41.0 → 0.42.1, and `lance`, `lance-index` and `lance-tokenizer` 14.0.2 → 15.0.0 with it. lancedb 0.42.1 requires `lance` and `lance-index` at exactly 15.0.0, both of them require `lance-tokenizer` at exactly 15.0.0, and mdya pins the three to the versions lancedb uses. The dev-dependencies `arrow-array` and `arrow-schema` move from 58 to 59, the arrow major version that lancedb 0.42.1 uses.
+
 ## [0.5.1] - 2026-12-19
 
 ### Added

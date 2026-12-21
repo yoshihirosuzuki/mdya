@@ -115,15 +115,15 @@ mdya get notes release.md           # 見つかった文書を読む
 ```
 $ mdya search "リリースの手順"
 1. notes  meetings/2026-11-10.md
-   score 0.0331, chunk 2 of 3
+   score 0.0325, chunk 2 of 3
    ## 次にやること - リリースの手順を見直す。 - 会議室の予約を、来月の分まで取る。 
 
 2. notes  release.md
-   score 0.0331, chunk 0 of 3
+   score 0.0325, chunk 0 of 3
    # リリースの手順 タグを打つ前に、変更履歴を書き、バージョン番号を上げます。 
 
 3. notes  setup.md
-   score 0.0323, chunk 0 of 1
+   score 0.0317, chunk 0 of 1
    # 開発環境の用意 新しい PC で開発を始めるときの手順です。 1. リポジトリを取得します。 2. 必要な道具を…
 ```
 

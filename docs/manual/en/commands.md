@@ -267,7 +267,7 @@ mdya search <query> [--mode <fts|vector|hybrid>] [-c, --collection <collection n
 
 - `fts` (full-text search): Searches by whether the words of the query appear in documents or chunks. Does not use the embedding model. The score is the BM25 value (a value computed from how many times the words appear and how rare those words are); the larger it is, the higher the hit is placed.
 - `vector` (vector search): Searches by how close the query and the chunks are in meaning. The score is the cosine similarity, a value from 0 to 1. It searches with an index built for fast search, so it may miss the closest documents or chunks.
-- `hybrid` (hybrid search): Combines the results of full-text search and vector search by the rank in each (RRF). The score is 1 / (60 + r), where r is the rank in a search (counted from 0), computed for both searches and added together. When something is not a hit in one of the searches, the value for that side is 0.
+- `hybrid` (hybrid search): Combines the results of full-text search and vector search by the rank in each (RRF). The score is 1 / (60 + r), where r is the rank in a search (counted from 1), computed for both searches and added together. When something is not a hit in one of the searches, the value for that side is 0.
 
 The meaning of the score differs by search mode, so do not compare scores from different search modes.
 
@@ -292,15 +292,15 @@ The snippet is a string of up to 60 characters taken from the chunk that was hit
 ```
 $ mdya search "リリースの手順"
 1. notes  meetings/2026-11-10.md
-   score 0.0331, chunk 2 of 3
+   score 0.0325, chunk 2 of 3
    ## 次にやること - リリースの手順を見直す。 - 会議室の予約を、来月の分まで取る。 
 
 2. notes  release.md
-   score 0.0331, chunk 0 of 3
+   score 0.0325, chunk 0 of 3
    # リリースの手順 タグを打つ前に、変更履歴を書き、バージョン番号を上げます。 
 
 3. notes  setup.md
-   score 0.0323, chunk 0 of 1
+   score 0.0317, chunk 0 of 1
    # 開発環境の用意 新しい PC で開発を始めるときの手順です。 1. リポジトリを取得します。 2. 必要な道具を…
 ```
 
@@ -317,9 +317,9 @@ With `--json`, the output looks like this (line breaks have been added for reada
   "limit": 20,
   "hit_count": 3,
   "hits": [
-    {"collection":"notes","key":"meetings/2026-11-10.md","score":0.03306011110544205,"snippet":"## 次にやること - リリースの手順を見直す。 - 会議室の予約を、来月の分まで取る。 ","chunk_index":2,"chunk_count":3},
-    {"collection":"notes","key":"release.md","score":0.03306011110544205,"snippet":"# リリースの手順 タグを打つ前に、変更履歴を書き、バージョン番号を上げます。 ","chunk_index":0,"chunk_count":3},
-    {"collection":"notes","key":"setup.md","score":0.032258063554763794,"snippet":"# 開発環境の用意 新しい PC で開発を始めるときの手順です。 1. リポジトリを取得します。 2. 必要な道具を…","chunk_index":0,"chunk_count":1}
+    {"collection":"notes","key":"meetings/2026-11-10.md","score":0.032522473484277725,"snippet":"## 次にやること - リリースの手順を見直す。 - 会議室の予約を、来月の分まで取る。 ","chunk_index":2,"chunk_count":3},
+    {"collection":"notes","key":"release.md","score":0.032522473484277725,"snippet":"# リリースの手順 タグを打つ前に、変更履歴を書き、バージョン番号を上げます。 ","chunk_index":0,"chunk_count":3},
+    {"collection":"notes","key":"setup.md","score":0.0317460335791111,"snippet":"# 開発環境の用意 新しい PC で開発を始めるときの手順です。 1. リポジトリを取得します。 2. 必要な道具を…","chunk_index":0,"chunk_count":1}
   ],
   "warnings": []
 }

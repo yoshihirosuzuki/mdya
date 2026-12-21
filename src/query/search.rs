@@ -548,9 +548,12 @@ fn distinct_ids<'a>(ids: impl Iterator<Item = &'a DocumentId>) -> Vec<DocumentId
     ids.filter(|id| seen.insert(*id)).cloned().collect()
 }
 
+/// Replaces the scores with the reciprocal ranks of their order,
+/// 1 / (k + rank), with ranks counted from 1 the way LanceDB's reciprocal
+/// rank fusion counts them.
 fn set_reciprocal_ranks<'a>(scores: impl Iterator<Item = &'a mut f64>) {
-    for (rank, score) in scores.enumerate() {
-        *score = 1.0 / (RECIPROCAL_RANK_K + rank as f64);
+    for (index, score) in scores.enumerate() {
+        *score = 1.0 / (RECIPROCAL_RANK_K + (index + 1) as f64);
     }
 }
 
