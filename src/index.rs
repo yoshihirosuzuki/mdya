@@ -2522,9 +2522,9 @@ impl LanceDbIndex {
     /// passed once both its tables are written.
     ///
     /// The document rows are deleted and added rather than upserted: on
-    /// lancedb 0.41.0, upserting document rows with large bodies or many
-    /// vectors held several times their size in memory, more with each bulk.
-    /// Between the deletion and the addition, readers see the documents
+    /// lancedb 0.41.0 and 0.42.1, upserting document rows with large bodies or
+    /// many vectors held several times their size in memory, more with each
+    /// bulk. Between the deletion and the addition, readers see the documents
     /// without their rows, and a stop there leaves them so until they are
     /// registered again. Deleting also gets rid of a document's repeated rows,
     /// which only a change from outside the component leaves.

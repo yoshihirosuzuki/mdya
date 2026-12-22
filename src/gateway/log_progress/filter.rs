@@ -10,12 +10,12 @@ use super::{IgnoredDirective, InvalidLogLevel, LogFilter};
 
 /// The directives used without `--log-level` and without a valid directive in
 /// `RUST_LOG`: the logs from `warn` up, but only the errors of lance's
-/// `lance::index::vector::builder`. In lance 14.0.2, when the maintenance
-/// splits a partition of a vector index, that module warns that it skips
-/// loading the new partitions from the parts of the index that were there,
-/// which lance's source says is safe. The module's other warnings are left
-/// out by default too. If a newer lance warns this from another target, the
-/// warning shows again by default.
+/// `lance::index::vector::builder`. In lance 14.0.2 and 15.0.0, when the
+/// maintenance splits a partition of a vector index, that module warns that
+/// it skips loading the new partitions from the parts of the index that were
+/// there, which lance's source says is safe. The module's other warnings are
+/// left out by default too. If a newer lance warns this from another target,
+/// the warning shows again by default.
 const DEFAULT_DIRECTIVES: &str = "warn,lance::index::vector::builder=error";
 
 pub(super) fn log_filter(
