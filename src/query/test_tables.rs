@@ -22,7 +22,7 @@ use crate::embedding::test_double::TestEmbedding;
 use crate::index::test_double::TestIndex;
 use crate::index::{QueryTables, fts_index_params, fts_text};
 use crate::test_support::prepare_full_text_search;
-use crate::types::FtsTokenizer;
+use crate::types::{EmbeddingVector, FtsTokenizer};
 
 const MODEL_NAME: &str = "test-model";
 const DIMENSION: usize = 8;
@@ -39,6 +39,9 @@ pub(super) struct TestDocument {
     key: String,
     body: String,
     chunk_ranges: Vec<Range<u64>>,
+    /// The vectors of the chunks in the document table, when they are not
+    /// the test embedding's vectors for the chunk texts.
+    chunk_vectors: Option<Vec<EmbeddingVector>>,
 }
 
 impl TestDocument {
@@ -53,6 +56,7 @@ impl TestDocument {
             key: key.to_owned(),
             body: body.to_owned(),
             chunk_ranges: chunk_ranges.iter().map(|(s, e)| *s..*e).collect(),
+            chunk_vectors: None,
         }
     }
 
@@ -70,13 +74,35 @@ impl TestDocument {
             key: key.to_owned(),
             body: chunks.concat(),
             chunk_ranges,
+            chunk_vectors: None,
         }
+    }
+
+    /// The same document with `vectors`, one for each chunk, as its vectors
+    /// in the document table. The chunk table keeps the test embedding's
+    /// vectors.
+    pub(super) fn with_chunk_vectors(mut self, vectors: Vec<EmbeddingVector>) -> Self {
+        assert_eq!(vectors.len(), self.chunk_ranges.len());
+        self.chunk_vectors = Some(vectors);
+        self
     }
 
     fn chunk_text(&self, range: &Range<u64>) -> &str {
         self.body
             .get(range.start as usize..range.end as usize)
             .unwrap_or("")
+    }
+
+    /// The vectors of the chunks in the document table.
+    fn document_vectors(&self) -> Vec<EmbeddingVector> {
+        if let Some(vectors) = &self.chunk_vectors {
+            return vectors.clone();
+        }
+        let embedding = test_embedding();
+        let ranges = self.chunk_ranges.iter();
+        ranges
+            .map(|range| embedding.vector_for(self.chunk_text(range)))
+            .collect()
     }
 }
 
@@ -360,7 +386,13 @@ fn strings<'a>(values: impl Iterator<Item = &'a str>) -> ArrayRef {
 /// One vector of the embedding for each text, as the items of a list column.
 fn vectors<'a>(texts: impl Iterator<Item = &'a str>) -> FixedSizeListArray {
     let embedding = test_embedding();
-    let numbers: Vec<f32> = texts.flat_map(|text| embedding.vector_for(text)).collect();
+    vector_items(texts.map(|text| embedding.vector_for(text)))
+}
+
+/// `vectors`, of the test embedding's dimension, as the items of a list
+/// column.
+fn vector_items(vectors: impl Iterator<Item = EmbeddingVector>) -> FixedSizeListArray {
+    let numbers: Vec<f32> = vectors.flatten().collect();
     let values = Arc::new(Float32Array::from(numbers));
     FixedSizeListArray::try_new(vector_item(), DIMENSION as i32, values, None).unwrap()
 }
@@ -382,10 +414,9 @@ pub(super) fn document_rows(documents: &[TestDocument]) -> RecordBatch {
             ListArray::try_new(
                 vectors_item(),
                 OffsetBuffer::from_lengths(chunk_counts()),
-                Arc::new(vectors(documents.iter().flat_map(|document| {
-                    let ranges = document.chunk_ranges.iter();
-                    ranges.map(|range| document.chunk_text(range))
-                }))),
+                Arc::new(vector_items(
+                    documents.iter().flat_map(TestDocument::document_vectors),
+                )),
                 Some(NullBuffer::from_iter(chunk_counts().map(|count| count > 0))),
             )
             .unwrap(),
