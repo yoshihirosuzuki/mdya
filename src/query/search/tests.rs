@@ -455,6 +455,92 @@ async fn the_largest_limit_works_over_a_trained_index() {
     }
 }
 
+/// The partitions of the index that `tables_with_many_partitions` makes:
+/// more than the 32 that LanceDB 0.42.1 searches by default in a multivector
+/// column.
+const MANY_PARTITIONS: u32 = 40;
+/// Enough documents of one vector each to train every partition: LanceDB
+/// trains no more partitions than the vectors divided by 256.
+const SPREAD_DOCUMENTS: usize = MANY_PARTITIONS as usize * 256;
+const FAR: &str = "far";
+const FAR_DOCUMENTS: usize = 25;
+
+/// A unit vector as long as `like`, in a direction made from `seed`.
+fn unit_vector(like: &[f32], seed: u64) -> EmbeddingVector {
+    let mut state = seed;
+    let vector: Vec<f32> = like
+        .iter()
+        .map(|_| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 40) as f32 / (1_u64 << 24) as f32 * 2.0 - 1.0
+        })
+        .collect();
+    let length = vector.iter().map(|x| x * x).sum::<f32>().sqrt();
+    vector.into_iter().map(|x| x / length).collect()
+}
+
+/// Searchable tables whose document table has an index of `MANY_PARTITIONS`
+/// partitions. The `SPREAD_DOCUMENTS` documents of `NOTES` point every way;
+/// the `FAR_DOCUMENTS` documents of the collection `far` all point away from
+/// the query `far`, so they lie in the partitions farthest from it.
+async fn tables_with_many_partitions() -> TestTables {
+    let query = test_embedding().vector_for(FAR);
+    let away: Vec<f32> = query.iter().map(|x| -x).collect();
+    let spread = (0..SPREAD_DOCUMENTS).map(|i| {
+        let vector = unit_vector(&query, i as u64);
+        document(&format!("spread-{i}"), &["spread text"]).with_chunk_vectors(vec![vector])
+    });
+    let far = (0..FAR_DOCUMENTS).map(|i| {
+        let noise = unit_vector(&query, (SPREAD_DOCUMENTS + i) as u64);
+        let vector = away.iter().zip(noise).map(|(a, n)| a + 0.05 * n).collect();
+        TestDocument::from_chunks(FAR, &format!("far-{i}"), &["far text"])
+            .with_chunk_vectors(vec![vector])
+    });
+    let documents: Vec<TestDocument> = spread.chain(far).collect();
+    let tables = TestTables::searchable(&documents).await;
+    let settings = IvfPqIndexBuilder::default()
+        .distance_type(DistanceType::Cosine)
+        .num_partitions(MANY_PARTITIONS);
+    let index = tables
+        .document
+        .create_index(&["vectors"], LanceIndex::IvfPq(settings));
+    index.execute().await.unwrap();
+    tables
+}
+
+// A document search returns as many hits as the limit whenever at least that
+// many documents match, however far from the query they lie in the index.
+#[tokio::test]
+async fn a_collection_far_from_the_query_still_fills_the_limit() {
+    let tables = tables_with_many_partitions().await;
+    let mut hit_counts = Vec::new();
+    for mode in [Vector, Hybrid] {
+        let mut far_only = request(FAR, mode, Document);
+        far_only.collections = vec![CollectionName(FAR.to_owned())];
+        let result = query_over(&tables).search(far_only).await;
+        hit_counts.push(
+            result
+                .map(|result| result.hits.len())
+                .map_err(|e| e.to_string()),
+        );
+    }
+    assert_eq!(hit_counts, [Ok(20), Ok(20)]);
+}
+
+// With no filter every document matches, so a limit of every document in the
+// table returns every document, more than the partitions searched by default
+// hold.
+#[tokio::test]
+async fn a_limit_beyond_the_partitions_searched_by_default_still_returns_every_document() {
+    let tables = tables_with_many_partitions().await;
+    let mut every = request(FAR, Vector, Document);
+    every.limit = SPREAD_DOCUMENTS + FAR_DOCUMENTS;
+    let result = search(&tables, every).await;
+    assert_eq!(result.hits.len(), SPREAD_DOCUMENTS + FAR_DOCUMENTS);
+}
+
 // ---------------------------------------------------------------- hybrid search of documents
 
 #[tokio::test]

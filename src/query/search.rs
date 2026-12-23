@@ -236,6 +236,12 @@ struct Target<'a> {
     text_column: &'static str,
     fts_tokenizer: FtsTokenizer,
     vector_column: &'static str,
+    /// Whether a vector search reads every partition of the vector index.
+    /// By default LanceDB searches a multivector column in a fixed number of
+    /// partitions per index segment, even when those hold fewer matching rows
+    /// than the limit, so a search could return fewer hits than the limit
+    /// while enough rows match.
+    searches_every_partition: bool,
     /// The columns a full-text or a vector search returns, besides its score
     /// column. A hybrid search returns every column.
     columns: &'static [&'static str],
@@ -256,6 +262,7 @@ impl Search<'_> {
             text_column: self.tables.document_fts_column(),
             fts_tokenizer: self.tables.document_fts_tokenizer,
             vector_column: "vectors",
+            searches_every_partition: true,
             columns: DOCUMENT_COLUMNS,
         }
     }
@@ -266,6 +273,7 @@ impl Search<'_> {
             text_column: self.tables.chunk_fts_column(),
             fts_tokenizer: self.tables.chunk_fts_tokenizer,
             vector_column: "vector",
+            searches_every_partition: false,
             columns: CHUNK_COLUMNS,
         }
     }
@@ -585,11 +593,16 @@ fn nearest(
     vector: &[f32],
     target: &Target<'_>,
 ) -> lancedb::Result<VectorQuery> {
-    Ok(query
+    let query = query
         .nearest_to(vector)?
         .column(target.vector_column)
         .distance_type(DistanceType::Cosine)
-        .refine_factor(REFINE_FACTOR))
+        .refine_factor(REFINE_FACTOR);
+    if target.searches_every_partition {
+        query.search_effort(1.0)
+    } else {
+        Ok(query)
+    }
 }
 
 /// Selects `columns` and the score column that `scoring` reads, and stops
