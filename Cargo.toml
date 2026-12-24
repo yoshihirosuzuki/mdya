@@ -208,7 +208,7 @@ unicode-normalization = { version = "0.1.26", default-features = false, features
 # `refine` only acts on Markdown output, and nothing in this version switches
 # on `fast-parse`. It also declares a `cdylib`, so a build leaves its dynamic
 # library in `target/`; mdya links the `rlib`.
-unpdf = { version = "0.57.1", default-features = false }
+unpdf = { version = "0.58.0", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 # Puts a pipe on the process's stdout (fd 1), so that what the libraries write
