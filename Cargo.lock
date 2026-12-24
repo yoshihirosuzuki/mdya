@@ -6703,15 +6703,15 @@ checksum = "39ec24b3121d976906ece63c9daad25b85969647682eee313cb5779fdd69e14e"
 
 [[package]]
 name = "unparser-shared"
-version = "0.12.0"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6c10cbfd80a3a0b11f39fc9b0c5b4cd4560114c50e643ddf115f1e23fbe865d"
+checksum = "bb8639288d18a4b119627ee3ab02211e5a67ea79e5d84aef320fd96942264766"
 
 [[package]]
 name = "unpdf"
-version = "0.57.1"
+version = "0.58.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ce4ca18d56aea612f0fde90ed6752ae06e8d6f6877660fd8ce697dccfdf986b"
+checksum = "2fb75893416e3148576a1b05c2f6f5947ce4131ea786aca294db2e09945b5eeb"
 dependencies = [
  "aes",
  "cbc",
