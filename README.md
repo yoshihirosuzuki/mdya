@@ -170,7 +170,7 @@ In addition to the prerequisites in "Building from source" and `just`, `just che
 You can also run two more of the checks that CI runs on a pull request. They are not part of `just check`, because each needs a tool of its own. Run them before you open a pull request that changes these files:
 
 - Any file in `.github/workflows/`: run `just lockfile-check`, which checks that `actions.lock` matches the workflows, and that each commit it locks still belongs to its upstream tag or branch. It needs the [GitHub CLI](https://cli.github.com/) (`gh`) logged in to github.com, its extension `gh-actions-lock`, and a network connection.
-- `dist-workspace.toml`, `Cargo.toml`, or `.github/workflows/release.yml`: run `just release-workflow-check`, which checks that `release.yml` is what cargo-dist generates. It needs Rust, `cargo-dist`, and, if the dependency crates are not downloaded yet, a network connection.
+- `dist-workspace.toml`, `Cargo.toml`, `.github/workflows/release.yml`, or `.github/workflows/release-workflow-check.yml`: run `just release-workflow-check`, which checks that `release.yml` is what cargo-dist generates. It needs Rust, `cargo-dist`, and, if the dependency crates are not downloaded yet, a network connection.
 
 `gh-actions-lock` and `cargo-dist` must be the versions that CI uses. If one is missing or is another version, the recipe stops and prints the command that installs the right one.
 
