@@ -161,11 +161,18 @@ AI アシスタントは、MCP のツールで、collection の一覧を見る (
 ## 開発
 
 ```sh
-just check    # 書式の確かめ、clippy (警告はエラー)、cargo test (ワークスペース全体)、cargo audit
+just check    # 各ファイルに書いた Rust のバージョン (メジャーとマイナー) の照合、書式の確かめ、clippy (警告はエラー)、cargo test (ワークスペース全体)、cargo audit
 just          # レシピの一覧
 ```
 
 `just check` には、「ソースからビルドする」の前提と `just` に加えて、`cargo-audit` (`cargo install cargo-audit --locked`) とネットワークが要ります (advisory のデータベースを毎回取得します)。ネットワークにつながらないときは、代わりに `cargo audit --no-fetch --stale` を流してください。
+
+CI が PR で実行するチェックのうち、あと 2 つも手元で実行できます。それぞれ専用のツールが要るので、`just check` には入れていません。次のファイルを変えたときは、PR を出す前に実行してください。
+
+- `.github/workflows/` のファイル: `just lockfile-check` を実行します。`actions.lock` がワークフローと合っているかと、固定したコミットが、今も配布元のタグかブランチのものかを確かめます。github.com にログインした [GitHub CLI](https://cli.github.com/) (`gh`)、その拡張の `gh-actions-lock`、ネットワークが要ります。
+- `dist-workspace.toml`、`Cargo.toml`、`.github/workflows/release.yml`、`.github/workflows/release-workflow-check.yml`: `just release-workflow-check` を実行します。`release.yml` が、cargo-dist の生成する内容と同じかを確かめます。Rust と `cargo-dist` が要ります。依存クレートをまだダウンロードしていなければ、ネットワークも要ります。
+
+`gh-actions-lock` と `cargo-dist` は、CI と同じバージョンにしてください。入っていないときや、バージョンが違うときは、レシピが、そのバージョンを入れるコマンドを表示して止まります。
 
 ## コントリビュート
 

@@ -1,16 +1,24 @@
 default:
     @just --list
 
-# CI runs the first three per pull request (`ci.yml`). The advisory scan is a
-# scheduled monitor there (`audit.yml`), not a pull-request gate, so a local
-# run is the only per-change signal for it.
+# CI runs every step of `check` but the advisory scan per pull request
+# (`ci.yml`). The scan is a scheduled monitor there (`audit.yml`), not a
+# pull-request gate, so a local run is the only per-change signal for it.
+#
+# CI also runs `lockfile-check` and `release-workflow-check` per pull request.
+# They stay out of `check`, because each needs a tool that most changes have
+# no use for.
 
 # The cargo-audit check runs first even though the scan itself runs last: it
 # is the only step that fails on a missing tool rather than on the code, and
 # learning that after a cold-cache `cargo test --workspace` costs half an hour.
 
-# Format check + lint + test + advisory scan.
-check: _require-cargo-audit fmt-check lint test audit
+# Rust version check + format check + lint + test + advisory scan.
+check: _require-cargo-audit rust-version-check fmt-check lint test audit
+
+# Check that every place that names the Rust version agrees.
+rust-version-check:
+    sh .github/scripts/rust-version-check.sh
 
 # Verify formatting.
 fmt-check:
@@ -56,6 +64,33 @@ audit: _require-cargo-audit
 
 _require-cargo-audit:
     @command -v cargo-audit >/dev/null || { echo "cargo-audit not found; install it with: cargo install cargo-audit --locked"; exit 1; }
+
+# The two recipes below stop unless the tool is at the version that CI
+# installs, which they read from the workflow that installs it. What `gh
+# actions-lock --verify` rejects differs between versions, so another version
+# could pass here and fail in CI. dist refuses to run at a version other than
+# `cargo-dist-version`, but then tells you to run `dist init`, which changes
+# `dist-workspace.toml`.
+
+# Verify actions.lock; needs a logged-in gh, gh-actions-lock and network access.
+lockfile-check: _require-gh-actions-lock
+    gh actions-lock --verify
+
+# `gh extension install` leaves another version that is already installed in
+# place, even with `--pin`, so that one has to be removed first.
+_require-gh-actions-lock:
+    @want=$(sed -n 's/.*gh-actions-lock --pin //p' .github/workflows/lockfile-check.yml); \
+    found=$(gh actions-lock --version 2>/dev/null); \
+    [ "$found" = "actions-lock version $want" ] || { echo "gh-actions-lock $want is needed (found: ${found:-none}); install it with: ${found:+gh extension remove actions-lock && }gh extension install github/gh-actions-lock --pin $want"; exit 1; }
+
+# Check release.yml against dist-workspace.toml; needs cargo-dist and network access.
+release-workflow-check: _require-dist
+    dist generate --check
+
+_require-dist:
+    @want=$(sed -n 's|.*/cargo-dist/releases/download/v\([^/]*\)/.*|\1|p' .github/workflows/release-workflow-check.yml); \
+    found=$(dist --version 2>/dev/null); \
+    [ "$found" = "cargo-dist $want" ] || { echo "cargo-dist $want is needed (found: ${found:-none}); install it with: cargo install cargo-dist --locked --version $want"; exit 1; }
 
 # Print the dependency tree with features enabled, for native-dep auditing.
 inspect-deps:
