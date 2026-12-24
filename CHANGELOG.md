@@ -7,11 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `just lockfile-check` and `just release-workflow-check` run two of CI's pull-request checks locally: that `actions.lock` matches the workflows and the upstream tags and branches, and that `release.yml` is what cargo-dist generates. They are not part of `just check`, because each needs a tool of its own. The Development section of `README.md` says when to run them and what they need.
+
 ### Changed
 
 - Hybrid search now counts the rank in each search from 1, not from 0, in its score 1 / (60 + r), as lancedb 0.42.1 does. Every hybrid search score is a little lower than before: a hit ranked first in one search and second in the other scores 0.0325, where it scored 0.0331. Hits whose scores were close can change places.
 - Vector and hybrid searches of documents now search every partition of the document table's vector index. lancedb 0.42.1 searches the index of a column that holds several vectors in each row in a fixed number of partitions, and does not search more when those hold too few rows that match. Without this change, after the move to lancedb 0.42.1 below, a vector search of documents could return fewer hits than the limit although enough documents matched. A hybrid search of documents filtered to a collection could also fail with an error.
 - Bumped `lancedb` 0.41.0 → 0.42.1, and `lance`, `lance-index` and `lance-tokenizer` 14.0.2 → 15.0.0 with it. lancedb 0.42.1 requires `lance` and `lance-index` at exactly 15.0.0, both of them require `lance-tokenizer` at exactly 15.0.0, and mdya pins the three to the versions lancedb uses. The dev-dependencies `arrow-array` and `arrow-schema` move from 58 to 59, the arrow major version that lancedb 0.42.1 uses.
+- `just check` now also checks that the files that name the Rust version all name the same major.minor version, as CI does. It needs nothing more installed for this.
 
 ## [0.5.1] - 2026-12-19
 
