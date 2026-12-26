@@ -22,3 +22,19 @@ AWS_LC_SYS_PREBUILT_NASM = "1"
 # replaces this value under `cargo run` too, except when the data directory's
 # path is not Unicode and mdya leaves the variable alone.
 LANCE_LANGUAGE_MODEL_HOME = { value = "target/mdya-test-data/index_language_models", relative = true, force = true }
+
+# Cargo does not pick a crate version until 3 days after it was published, so
+# that a bug or malicious code in it has some time to be found before mdya
+# takes it in. This covers transitive dependencies too. A version that is
+# already in Cargo.lock can still be used, however new it is. 3 days is also
+# Dependabot's default cooldown for version updates.
+#
+# A version that fixes a vulnerability waits as well. To take one sooner, turn
+# the wait off for one command, as below. The version still has to meet the
+# requirements that Cargo.toml and other crates set for that crate. The command
+# can also pick new versions of the crate's own dependencies.
+#
+#   CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow \
+#     cargo update -p <crate> --precise <version>
+[registry]
+global-min-publish-age = "3 days"
